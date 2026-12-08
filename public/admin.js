@@ -17,8 +17,13 @@ export function setup() {
   on("#f", async (d) => { await api("setup", d); location.hash = "#/admin"; });
 }
 export function login(route) {
-  show(`<h1>Commission sign-in</h1><form class="card" id="f"><label for="em">Email</label><input id="em" name="email" type="email" autocomplete="username" required>${PWFIELD("Password", "current-password")}<button>Sign in</button>${ERR}</form><a class="btn alt" href="#/forgot">Forgot my password</a>`);
+  show(`<h1>Commission sign-in</h1><form class="card" id="f"><label for="em">Email</label><input id="em" name="email" type="email" autocomplete="username" required>${PWFIELD("Password", "current-password")}<button>Sign in</button>${ERR}</form><a class="btn alt" href="#/forgot">Forgot my password</a><a class="btn alt" href="#/signup">Sign up</a>`);
   on("#f", async (d) => { await api("login", d); route(); });
+}
+export function signup() {
+  show(`<h1>Create a commissioner account</h1><p class="sub">For Electoral Commission members. After you sign up, the system owner or a commission adds you to an election.</p><form class="card" id="f">
+  <label for="n">Your name</label><input id="n" name="name" autocomplete="name" maxlength="120" required><label for="em">Email</label><input id="em" name="email" type="email" autocomplete="username" required>${PWFIELD("Password, at least 10 characters", "new-password")}<button>Create account</button>${ERR}</form><a class="btn alt" href="#/admin">I already have an account</a>`);
+  on("#f", async (d) => { await api("signup", d); location.replace("#/admin"); });
 }
 export function forgot() {
   show(`<h1>Reset your password</h1><p class="sub">For Electoral Commission members. We will email you a link.</p><form class="card" id="f"><label for="em">Email you sign in with</label><input id="em" name="email" type="email" autocomplete="username" required><button>Email me a link</button>${ERR}</form><a class="btn alt" href="#/admin">Back to sign-in</a>`);

@@ -417,6 +417,18 @@ test("translations need the owner's approval, and any change takes it away", asy
   assert.match((await owner.post("words", { lang: "bem", data: { signin: "y" }, approve: true })).error, /fluent/); await owner.post("words", { lang: "bem", data: { signin: "y" }, approve: true, checked_by: "B. Mwansa" }); assert.equal((await pub.get("words")).bem.approved, true); await m2.post("words", { lang: "bem", data: { signin: "z" } }); assert.equal((await pub.get("words")).bem.approved, false);
 });
 
+test("sign-up makes an account that sees no election until it is added", async () => {
+  const s = new Person(), me = { name: "New Commissioner", email: "New@x.zm", password: PW };
+  assert.equal((await s.post("signup", { ...me, password: "short" })).status, 400);
+  assert.equal((await s.post("signup", me)).ok, true);
+  const mine = await s.get("me"); assert.equal(mine.is_owner, false); assert.equal(mine.elections.length, 0);
+  assert.equal((await s.get("manage&id=" + id)).status, 403);
+  assert.equal((await s.post("create", { institution: "T", title: "Mine", is_test: true, union_name: "A" })).status, 403);
+  assert.equal((await new Person().post("signup", { ...me, email: "new@x.zm" })).status, 409, "one account per email");
+  assert.equal((await new Person().post("signup", { ...me, email: "owner@x.zm" })).status, 409, "cannot take the owner's email");
+  assert.equal((await new Person().post("login", { email: "new@x.zm", password: PW })).ok, true);
+});
+
 test("a backup can rebuild everything in an empty database", async () => {
   const B = await import("../lib/backup.js"), phrase = "maize lantern copper river nine"; await q("delete from rate_limits"); assert.equal((await m2.post("backupset", { password: PW, phrase })).status, 403); assert.match((await owner.post("backupset", { password: PW, phrase: "short" })).error, /16/); assert.equal((await owner.post("backupnow")).status, 400); assert.equal((await owner.post("backupset", { password: PW, phrase })).ok, true);
   process.env.RESEND_API_KEY = "k"; const real = globalThis.fetch, mail = []; globalThis.fetch = async (u, o) => { mail.push(JSON.parse(o.body)); return new Response("{}"); }; let file;

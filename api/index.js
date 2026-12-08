@@ -242,6 +242,15 @@ const POST = {
     if (!(await sec.checkPassword(b.password, a && a.pass))) fail("Wrong email or password.", 401);
     await signIn(x, a); return { ok: true };
   },
+  // Anyone can make a commission account. It sees no election until the owner or a commission adds it.
+  // (An approval step for new accounts comes later.)
+  async signup(x, b) {
+    await limit("signup:" + x.ip, 10, 3600);
+    const n = text(b.name, "your name"), em = email(b.email), pw = await sec.hashPassword(password(b.password));
+    const a = await one("insert into admins (email, name, pass) values ($1,$2,$3) on conflict do nothing returning id", [em, n, pw]);
+    if (!a) fail("An account with this email already exists. Sign in instead, or use your invitation link.", 409);
+    await signIn(x, a); return { ok: true };
+  },
   async logout(x) { x.set.push(cookie("eb_admin", "", 0)); return { ok: true }; },
   async accept(x, b) {
     await limit("accept:" + x.ip, 30, 900);
