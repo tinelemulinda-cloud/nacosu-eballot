@@ -417,13 +417,16 @@ test("translations need the owner's approval, and any change takes it away", asy
   assert.match((await owner.post("words", { lang: "bem", data: { signin: "y" }, approve: true })).error, /fluent/); await owner.post("words", { lang: "bem", data: { signin: "y" }, approve: true, checked_by: "B. Mwansa" }); assert.equal((await pub.get("words")).bem.approved, true); await m2.post("words", { lang: "bem", data: { signin: "z" } }); assert.equal((await pub.get("words")).bem.approved, false);
 });
 
-test("sign-up makes an account that sees no election until it is added", async () => {
+test("sign-up makes an account that can create its own election but not see others", async () => {
   const s = new Person(), me = { name: "New Commissioner", email: "New@x.zm", password: PW };
   assert.equal((await s.post("signup", { ...me, password: "short" })).status, 400);
   assert.equal((await s.post("signup", me)).ok, true);
   const mine = await s.get("me"); assert.equal(mine.is_owner, false); assert.equal(mine.elections.length, 0);
   assert.equal((await s.get("manage&id=" + id)).status, 403);
-  assert.equal((await s.post("create", { institution: "T", title: "Mine", is_test: true, union_name: "A" })).status, 403);
+  const own = (await s.post("create", { institution: "T", title: "Mine", is_test: true, union_name: "A", join: false })).id;
+  assert.ok(own, "any signed-in account can create an election");
+  assert.equal((await s.get("me")).elections.length, 1, "and is always on its commission");
+  assert.equal((await s.get("manage&id=" + own)).title, "Mine");
   assert.equal((await new Person().post("signup", { ...me, email: "new@x.zm" })).status, 409, "one account per email");
   assert.equal((await new Person().post("signup", { ...me, email: "owner@x.zm" })).status, 409, "cannot take the owner's email");
   assert.equal((await new Person().post("login", { email: "new@x.zm", password: PW })).ok, true);

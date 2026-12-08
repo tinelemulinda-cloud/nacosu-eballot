@@ -242,7 +242,7 @@ const POST = {
     if (!(await sec.checkPassword(b.password, a && a.pass))) fail("Wrong email or password.", 401);
     await signIn(x, a); return { ok: true };
   },
-  // Anyone can make a commission account. It sees no election until the owner or a commission adds it.
+  // Anyone can make a commission account. It can create elections, and sees only those it is a member of.
   // (An approval step for new accounts comes later.)
   async signup(x, b) {
     await limit("signup:" + x.ip, 10, 3600);
@@ -262,12 +262,12 @@ const POST = {
     await signIn(x, a); return { ok: true };
   },
   async create(x, b) {
-    const a = await admin(x); if (!a.is_owner) fail("Only the system owner can create elections.", 403);
+    const a = await admin(x); // any signed-in account (approval of new accounts comes later)
     const inst = text(b.institution, "the institution"), title = text(b.title, "the election title");
     const slug = (title + " " + inst).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) + "-" + sec.receiptCode().slice(0, 4).toLowerCase();
     const kind = b.kind === "council" ? "council" : "union";
     const e = await one("insert into elections (slug, institution, title, is_test, kind, union_name, closes_at) values ($1,$2,$3,$4,$5,$6, now() + interval '14 days') returning id", [slug, inst, title, b.is_test !== false, kind, text(b.union_name, "the union's short name", 16).toUpperCase().replace(/[^A-Z0-9]/g, "")]);
-    if (b.join !== false) await q("insert into members values ($1,$2)", [e.id, a.id]);
+    if (b.join !== false || !a.is_owner) await q("insert into members values ($1,$2)", [e.id, a.id]); // others would not see it
     await q("select add_log($1,$2,$3)", [e.id, a.name, `Election created (${b.is_test !== false ? "practice" : "official"})`]);
     return { id: e.id };
   },
