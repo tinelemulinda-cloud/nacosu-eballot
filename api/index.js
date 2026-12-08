@@ -17,6 +17,21 @@ const email = (v) => { const s = text(v, "an email address", 200).toLowerCase();
 const password = (v) => { const s = String(v ?? ""); if (s.length < 10) fail("Use a password of at least 10 characters."); if (s.length > 200) fail("That password is too long."); return s; };
 const studentNo = (v) => { const s = String(v ?? "").trim().toUpperCase(); if (!/^[A-Z0-9/-]{3,30}$/.test(s)) fail("Enter a valid student number."); return s; };
 const uuid = (v) => { if (!/^[0-9a-f-]{36}$/i.test(String(v))) fail("Not found.", 404); return v; };
+// With OWNER_EMAIL and OWNER_PASSWORD (and optionally OWNER_NAME) in the settings, the owner account is created
+// automatically on first use, so nobody needs the set-up screen. Once an owner exists these settings are ignored,
+// so a password changed in the app is never overwritten. Without them, the set-up screen and SETUP_KEY work as before.
+let ownerReady = false;
+async function ensureOwner() {
+  const { OWNER_EMAIL: em, OWNER_PASSWORD: pw, OWNER_NAME: nm } = process.env;
+  if (ownerReady || !em || !pw) return;
+  if (!(await one("select 1 from admins where is_owner"))) {
+    let row;
+    try { row = [email(em), text(nm || "Owner", "the owner's name"), await sec.hashPassword(password(pw))]; }
+    catch (e) { fail("The OWNER_ settings are not valid: " + e.message, 503); }
+    await q("insert into admins (email, name, pass, is_owner) values ($1,$2,$3,true) on conflict do nothing", row);
+  }
+  ownerReady = true;
+}
 const limit = async (key, n, seconds) => { if (!(await one("select hit($1,$2,$3) ok", [key, n, seconds])).ok) fail("Too many tries. Wait a while and try again.", 429); };
 
 // A whole campus, or one mobile network, can share a single internet address. So the limit per address grows with the register.
@@ -538,6 +553,7 @@ export async function handle(request) {
     if (name === "photo" && request.method === "GET") return await photo(x);
     const table = request.method === "GET" ? GET : request.method === "POST" ? POST : {};
     if (!Object.hasOwn(table, name)) fail("Not found.", 404);
+    await ensureOwner();
     if (request.method === "POST") {
       const origin = h.get("origin");
       if (!(h.get("content-type") || "").startsWith("application/json") || (origin && new URL(origin).host !== h.get("host"))) fail("Request refused.", 403);

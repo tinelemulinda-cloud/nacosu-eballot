@@ -5,10 +5,13 @@ Nominations, fees and receipts, supporters, petitions, accreditation with photo 
 - `api/index.js`: every request, as `/api?r=<route>`
 - `lib/schema.js`: tables and election rules, as database functions. The database is created or upgraded automatically on first use.
 - `public/`: the screens. `app.js` is for students and the public, `admin.js` for the commission, `pdf.js` for documents.
-- `test/election.test.js`: server tests. Set `DATABASE_URL` to an EMPTY test database, then `npm install && npm test`.
+- `test/election.test.js`: server tests. Set `TEST_DATABASE_URL` to an EMPTY test database, then `npm install && npm test`.
+
+## Run it on your computer
+Copy `.env.example` to `.env`, fill in `DATABASE_URL` and the `OWNER_` settings, then `npm install && node --env-file=.env scripts/dev.js`.
 
 ## Settings (see .env.example)
-`DATABASE_URL` is required (Postgres). `SETUP_KEY` is used once, to create the owner. `USSD_KEY` turns on the Africa's Talking gateway.
+`DATABASE_URL` is required (Postgres). Set `OWNER_EMAIL`, `OWNER_NAME` and `OWNER_PASSWORD` and the owner account is created automatically on first use: just sign in. Without them, `SETUP_KEY` is typed once on the set-up screen instead. `USSD_KEY` turns on the Africa's Talking gateway.
 
 ## Before any official election
 1. Connect email for voting codes (see .env.example). Nominations need no email: students use their number, name and a PIN they choose, so the commission must confirm each candidate and their supporters.
