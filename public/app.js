@@ -43,8 +43,8 @@ async function uni(name) {
   show(`<h1>${esc(name)}</h1><p class="sub">Students' union elections</p>${list.map(etile).join("") || '<div class="card">No election has been announced here yet.</div>'}<a class="btn alt" href="#/unis">All institutions</a>`);
 }
 async function council() {
-  const list = (await api("elections")).filter((e) => e.kind === "council"), signedIn = !list.length && (await api("me").then(() => true, () => false));
-  show(`<h1>NACOSU council elections</h1><p class="sub">Union executives elect the National Executive (${NAT_TITLES.length} posts), eight posts in each province, and a Coordinator and Vice Coordinator in each district.</p>${list.map(etile).join("") || `<div class="card">No council election has been announced yet.</div>${signedIn ? '<a class="btn" href="#/admin/new/council">Create a new election</a>' : '<a class="btn" href="#/signup">Create commissioner account</a>'}`}<a class="btn alt" href="#/">Home</a>`);
+  const list = (await api("elections")).filter((e) => e.kind === "council");
+  show(`<h1>NACOSU council elections</h1><p class="sub">Union executives elect the National Executive (${NAT_TITLES.length} posts), eight posts in each province, and a Coordinator and Vice Coordinator in each district.</p>${list.map(etile).join("") || '<div class="card">No council election has been announced yet.</div>'}<a class="btn alt" href="#/">Home</a>`);
 }
 
 /* ---------- One election ---------- */
@@ -317,8 +317,8 @@ async function vote(slug) {
 async function route() {
   const [, a, b, c, d] = location.hash.split("/").map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   try {
-    if (a === "setup") adm.setup(); else if (a === "invite") adm.invite(b); else if (a === "forgot") adm.forgot(); else if (a === "signup") adm.signup(); else if (a === "reset") adm.reset(b);
-    else if (a === "admin") await (b === "password" ? adm.password() : b === "words" ? adm.words(c) : b === "backup" ? adm.backup() : b === "new" ? adm.admin(c) : b ? adm.manage(b, c || "overview") : adm.admin());
+    if (a === "setup") adm.setup(); else if (a === "invite") adm.invite(b); else if (a === "forgot") adm.forgot(); else if (a === "reset") adm.reset(b);
+    else if (a === "admin") await (b === "password" ? adm.password() : b === "words" ? adm.words(c) : b === "backup" ? adm.backup() : b ? adm.manage(b, c || "overview") : adm.admin());
     else if (a === "unis") await unis(); else if (a === "u" && b) await uni(b); else if (a === "council") await council();
     else if (a === "a" && b) await accStatus({ ver: b }); else if (a === "acc" && b) await accStatus({ code: b }); else if (a === "watch" && b) await watch(b);
     else if (a === "e" && b) await (c === "petition" ? petition(b, d) : c === "c" ? profile(b, d) : ({ vote, register, board, me, support, noms, accredit, acc: accCheck, ussd: ussdPage, pin }[c] || election)(b));

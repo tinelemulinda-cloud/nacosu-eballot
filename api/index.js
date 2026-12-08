@@ -242,15 +242,6 @@ const POST = {
     if (!(await sec.checkPassword(b.password, a && a.pass))) fail("Wrong email or password.", 401);
     await signIn(x, a); return { ok: true };
   },
-  // Anyone can make a commission account. It can create elections, and sees only those it is a member of.
-  // (An approval step for new accounts comes later.)
-  async signup(x, b) {
-    await limit("signup:" + x.ip, 10, 3600);
-    const n = text(b.name, "your name"), em = email(b.email), pw = await sec.hashPassword(password(b.password));
-    const a = await one("insert into admins (email, name, pass) values ($1,$2,$3) on conflict do nothing returning id", [em, n, pw]);
-    if (!a) fail("An account with this email already exists. Sign in instead, or use your invitation link.", 409);
-    await signIn(x, a); return { ok: true };
-  },
   async logout(x) { x.set.push(cookie("eb_admin", "", 0)); return { ok: true }; },
   async accept(x, b) {
     await limit("accept:" + x.ip, 30, 900);
@@ -262,12 +253,12 @@ const POST = {
     await signIn(x, a); return { ok: true };
   },
   async create(x, b) {
-    const a = await admin(x); // any signed-in account (approval of new accounts comes later)
+    const a = await admin(x); if (!a.is_owner) fail("Only the system owner can create elections.", 403);
     const inst = text(b.institution, "the institution"), title = text(b.title, "the election title");
     const slug = (title + " " + inst).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) + "-" + sec.receiptCode().slice(0, 4).toLowerCase();
     const kind = b.kind === "council" ? "council" : "union";
     const e = await one("insert into elections (slug, institution, title, is_test, kind, union_name, closes_at) values ($1,$2,$3,$4,$5,$6, now() + interval '14 days') returning id", [slug, inst, title, b.is_test !== false, kind, text(b.union_name, "the union's short name", 16).toUpperCase().replace(/[^A-Z0-9]/g, "")]);
-    if (b.join !== false || !a.is_owner) await q("insert into members values ($1,$2)", [e.id, a.id]); // others would not see it
+    if (b.join !== false) await q("insert into members values ($1,$2)", [e.id, a.id]);
     await q("select add_log($1,$2,$3)", [e.id, a.name, `Election created (${b.is_test !== false ? "practice" : "official"})`]);
     return { id: e.id };
   },
