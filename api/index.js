@@ -134,8 +134,8 @@ const GET = {
   async mine(x) {
     const v = await student(x), e = await one("select id, slug, kind, institution, title, union_name, logo, is_test, status, noms_open, petition_days, pay_info, ussd_code, pay_online, (status = 'open' and now() < closes_at) as voting from elections where id = $1", [v.election_id]);
     const mineq = NOM + " where m.voter_id = $1 order by m.created_at desc limit 1"; let nom = await one(mineq, [v.id]);
-    if (nom && nom.due && !nom.payment) { await money.settleFor("nom", nom.id); nom = await one(mineq, [v.id]); nom.deposit = await one("select method, payer_end, amount, status, reason, created_at from deposits where nom_id = $1 order by created_at desc limit 1", [nom.id]); }
-    e.pay_now = money.canPay(e);
+    if (nom && nom.due && !nom.payment) { await money.settleFor("nom", nom.id); nom = await one(mineq, [v.id]); nom.deposit = await one("select method, payer_end, amount, status, reason, provider, ext_url, created_at from deposits where nom_id = $1 order by created_at desc limit 1", [nom.id]); }
+    e.pay_now = money.canPay(e); e.pay_provider = money.provider();
     return { election: e, me: { name: v.name, student_no: v.student_no, group: v.group_name, subgroup: v.subgroup, year: v.year, union: v.union_name, strong: v.strong, has_pin: !!v.ussd_pin, can_pin: !v.has_voted && !v.paper },
       posts: e.noms_open ? (await ballotFor(e.id, v.group_name, v.subgroup, true)).map(({ candidates, ...p }) => p) : [], nom };
   },
@@ -210,7 +210,7 @@ const GET = {
       q(`select t.id, t.nom_id, t.grounds, t.at, t.outcome, t.note, v.student_no from petitions t join nominations m on m.id = t.nom_id join voters v on v.id = t.voter_id where m.election_id = $1 order by t.at`, [id]),
       q(`select ${ACC}, id_type, right(id_no, 4) as id_end, phone from accreditations where election_id = $1 order by created_at desc`, [id]),
       q("select s.nom_id, v.name, v.student_no, v.union_name from supporters s join nominations m on m.id = s.nom_id join voters v on v.id = s.voter_id where m.election_id = $1 order by v.name", [id])]);
-    return { ...e, ballot, turnout: groups, members, approvals, register: reg, log, noms, petitions, accs, signers, pay_mode: money.payMode(), bulk: bulkReady(), deposits: await q("select d.id, d.nom_id, d.amount, d.method, d.payer_end, d.status, d.reason, d.txid, d.created_at from deposits d where d.election_id = $1 and d.status in ('pending','review') order by d.created_at", [id]), is_member: a.is_member, is_owner: a.is_owner, mail: mailReady() };
+    return { ...e, ballot, turnout: groups, members, approvals, register: reg, log, noms, petitions, accs, signers, pay_mode: money.payMode(), pay_provider: money.provider(), bulk: bulkReady(), deposits: await q("select d.id, d.nom_id, d.amount, d.method, d.payer_end, d.status, d.reason, d.txid, d.created_at from deposits d where d.election_id = $1 and d.status in ('pending','review') order by d.created_at", [id]), is_member: a.is_member, is_owner: a.is_owner, mail: mailReady() };
   },
   async accphoto(x) { // commission only
     const a = await one("select election_id, photo from accreditations where id = $1", [uuid(x.p.get("id"))]) || fail("Not found.", 404);
@@ -399,7 +399,18 @@ const POST = {
   // Sends a mobile money request to the candidate's phone.
   async paynow(x, b) {
     const v = await student(x), m = await one("select id, due, code, election_id from nominations where voter_id = $1 and status = 'collecting' and not exists (select 1 from payments where nom_id = nominations.id)", [v.id]) || fail("There is no fee to pay.");
-    await money.settleFor("nom", m.id); await money.start(m, await one("select is_test, pay_online, union_name from elections where id = $1", [m.election_id]), b.method, b.phone); return { ok: true };
+    await money.settleFor("nom", m.id); const r = await money.start(m, await one("select is_test, pay_online, union_name from elections where id = $1", [m.election_id]), b.method, b.phone, { name: v.name, email: v.email });
+    return { ok: true, url: r && r.url ? r.url : undefined }; // MoneyWise: the checkout page to open
+  },
+  // MoneyWise: the candidate gives up on a checkout page and wants a new one. Money paid on the old page still counts.
+  async payrestart(x) {
+    const v = await student(x), m = await one("select id from nominations where voter_id = $1 and status = 'collecting'", [v.id]) || fail("There is no fee to pay.");
+    await money.restart(m.id); return { ok: true };
+  },
+  // MoneyWise may call this when a payment link is paid. As with pawaPay, nothing in the message is believed: we ask MoneyWise.
+  async mwcb(x, b) {
+    await limit("mwcb:" + x.ip, 120, 3600); const ext = String(b.id || b.payment_link_id || (b.data && b.data.id) || "").slice(0, 80);
+    const d = ext && await one("select id from deposits where ext_id = $1 and provider = 'moneywise'", [ext]); if (d) await money.settle(d.id, true); return { ok: true };
   },
   // pawaPay calls this when a payment finishes. Nothing in the message is believed: it only makes us ask pawaPay ourselves.
   async paycb(x, b) { const id = String(b.depositId || ""); if (/^[0-9a-f-]{36}$/i.test(id)) await money.settle(id, true); return { ok: true }; },

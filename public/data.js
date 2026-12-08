@@ -44,3 +44,4 @@ export const councilPosts = () => [...NAT_TITLES.map((title) => ({ title, seats:
     ...DISTRICTS[p].flatMap((d) => DIST_POSTS.map((t) => ({ title: `${t}, ${d}`, seats: 1, only_group: `${p} / ${d}`, fee: 100, need_support: 0 })))])].map((p) => ({ ...p, min_year: 0, candidates: [] }));
 export const level = (p) => (!p.only_group ? "national" : p.only_group.includes(" / ") ? "district" : "provincial");
 export const PAY = ["Airtel Money", "MTN MoMo", "Zamtel Money", "Bank deposit"];
+export const CHECKOUT = ["Airtel Money", "MTN MoMo", "Visa or Mastercard"]; // MoneyWise; the same list is in lib/pay.js

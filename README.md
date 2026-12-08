@@ -16,6 +16,7 @@ Copy `.env.example` to `.env`, fill in `DATABASE_URL` and the `OWNER_` settings,
 ## Before any official election
 1. Connect email for voting codes (see .env.example). Nominations need no email: students use their number, name and a PIN they choose, so the commission must confirm each candidate and their supporters.
 2. Agree fee amounts and the receiving account. Mobile money goes through pawaPay (`lib/pay.js`): `PAWAPAY_TOKEN`, `PAWAPAY_MODE` (`sandbox` for practice elections, `live` for official ones) and the callback `/api?r=paycb`. Without it, the commission confirms each payment by its reference.
+   Or MoneyWise Pro (`lib/pay.js`): `MONEYWISE_API_KEY` (read and write) and `MONEYWISE_PRODUCT_ID` (the nomination fee product in MoneyWise). Candidates choose Airtel Money, MTN MoMo or Visa/Mastercard, press Pay now and pay on MoneyWise's checkout page; the receipt appears once MoneyWise reports the payment link as paid. MoneyWise takes real money, so it is only for official elections, after the commission turns online payment on. If MoneyWise can call a URL when a link is paid, give it `/api?r=mwcb`.
 3. Get a USSD code from the mobile networks if USSD voting is wanted.
 4. Get an independent security review, and data protection advice for Zambia.
 5. Run a full practice election.
