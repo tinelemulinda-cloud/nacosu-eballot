@@ -1,0 +1,22 @@
+/* Motion graphics. Every picture is complete at rest, so it still reads with motion turned off. */
+.mg-draw{stroke-dasharray:100;animation:mg-draw .5s ease-out both}
+.mg-fall{animation:mg-fall 1.3s cubic-bezier(.5,0,.7,1) .5s both}
+.mg-d1{animation-delay:.2s}.mg-d2{animation-delay:.4s}.mg-d3{animation-delay:.6s}.mg-d4{animation-delay:.8s}.mg-d5{animation-delay:1s}.mg-d6{animation-delay:1.2s}.mg-d8{animation-delay:1.9s}.mg-d9{animation-delay:2.3s}
+.mg-over{position:fixed;inset:0;z-index:60;background:#111;color:#F7F7F4;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;animation:mg-fade .25s ease-out both;cursor:pointer}
+.mg-over svg{width:min(78vw,340px);height:auto;overflow:visible}
+.mg-over p{font:700 26px/1.2 'Space Grotesk',system-ui,sans-serif;margin:22px 16px 0;text-align:center;animation:mg-up .5s ease-out 2s both}
+.mg-over .mg-box{transform-box:fill-box;transform-origin:50% 100%;animation:mg-thud .4s ease-out 1.7s}
+.mg-ring{transform-box:fill-box;transform-origin:center;animation:mg-ring .9s ease-out 1.8s both}
+.mg-bit{position:absolute;top:46%;left:50%;width:9px;height:14px;border-radius:2px;animation:mg-burst 1.5s cubic-bezier(.15,.7,.4,1) 1.8s both}
+.mg-steps{display:flex;gap:5px;margin:0 0 16px}.mg-steps i{flex:1;height:6px;border-radius:9px;background:#DADAD2;transition:background-color .3s}.mg-steps i.is-done{background:#2E7D2B}.mg-steps i.is-now{background:#E58A2B}
+.mg-next{animation:mg-next .38s cubic-bezier(.2,.8,.2,1) both}.mg-prev{animation:mg-prev .38s cubic-bezier(.2,.8,.2,1) both}
+@keyframes mg-up{from{opacity:0;transform:translateY(16px)}}
+@keyframes mg-draw{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+@keyframes mg-fall{from{transform:translateY(-150px) rotate(-5deg)}35%{transform:translateY(-92px)}50%{transform:translateY(-92px)}}
+@keyframes mg-fade{from{opacity:0}}
+@keyframes mg-thud{30%{transform:scale(1.05,.93)}65%{transform:scale(.98,1.03)}}
+@keyframes mg-ring{from{opacity:0;transform:scale(.6)}5%{opacity:.9;transform:scale(.6)}to{opacity:0;transform:scale(1.7)}}
+@keyframes mg-burst{from{opacity:0;transform:translate(0,0)}1%{opacity:1}70%{opacity:1}to{opacity:0;transform:translate(var(--x),var(--y)) rotate(var(--r))}}
+@keyframes mg-next{from{opacity:0;transform:translateX(46px)}}
+@keyframes mg-prev{from{opacity:0;transform:translateX(-46px)}}
+@media(prefers-reduced-motion:reduce){[class*=mg-]{animation:none!important;transition:none!important}.mg-ring{opacity:0}}
