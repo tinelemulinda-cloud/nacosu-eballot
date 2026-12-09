@@ -6,7 +6,7 @@ function wrap(x, t, w, max) { const out = []; let l = ""; for (const k of String
 function round(x, a, b, w, h, r) { x.beginPath(); x.roundRect ? x.roundRect(a, b, w, h, r) : x.rect(a, b, w, h); }
 
 export async function results(e, list, area, colour, out) {
-  const items = list.flatMap((p) => winners(p).map((c) => ({ title: p.title, c }))), ties = list.filter((p) => winners(p).tie).map((p) => p.title);
+  const items = list.flatMap((p) => { const w = winners(p); return w.map((c) => ({ title: p.title + (w.unopposed ? " (unopposed)" : ""), c })); }), ties = list.filter((p) => winners(p).tie).map((p) => p.title);
   if (!items.length) throw new Error("There is no winner to show here yet.");
   try { await Promise.all([document.fonts.load(disp(60)), document.fonts.load(body(30)), document.fonts.load(body(30, 600))]); } catch { /* the phone's own font is used */ }
   const logo = await load(e.logo), mark = await load("/logo.svg"), files = [], pages = Math.ceil(items.length / 4); out.replaceChildren();
