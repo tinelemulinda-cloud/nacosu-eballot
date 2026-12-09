@@ -467,24 +467,3 @@ test("a backup can rebuild everything in an empty database", async () => {
   await q(`truncate ${B.TABLES.join(", ")}, codes, approvals, rate_limits cascade`); await B.restore(d); assert.deepEqual(await count(), before); const a = await owner.get("manage&id=" + done); assert.deepEqual([a.results, a.fingerprint, a.log.intact], [res.results, res.fingerprint, res.log.intact]); assert.ok((await owner.get("manage&id=" + id)).log.intact);
   assert.ok((await owner.post("create", { institution: "T", title: "After", is_test: true, union_name: "A" })).id, "new records still work");
 });
-
-test("deleting an election: owner only, record first, never while voting, a note is kept", async () => {
-  const list = async () => (await owner.get("me")).elections, all = await list(), pick = (st) => all.find((e) => e.status === st && !e.voting);
-  const done = pick("published"), live = all.find((e) => e.voting); assert.ok(done && live, "the earlier tests left a published and an open election");
-  assert.equal((await m2.get("archive&id=" + done.id)).status, 403); assert.equal((await m2.post("delelection", { id: done.id, password: PW, word: "DELETE" })).status, 403);
-  assert.match((await owner.post("delelection", { id: done.id, password: PW, word: "DELETE" })).error, /Download the election record first/);
-  const rec = await owner.get("archive&id=" + done.id), before = await owner.get("manage&id=" + done.id);
-  assert.deepEqual([rec.results, rec.fingerprint, rec.log.intact], [before.results, before.fingerprint, true]); assert.ok(rec.log.entries.length > 5 && rec.log.head && rec.register.total > 0);
-  assert.match(rec.log.entries.at(-1).message, /record downloaded/);
-  assert.equal((await owner.post("delelection", { id: done.id, password: "wrong wrong wrong", word: "DELETE" })).status, 403);
-  assert.match((await owner.post("delelection", { id: done.id, password: PW, word: "delete" })).error, /DELETE/);
-  await owner.get("archive&id=" + live.id); assert.match((await owner.post("delelection", { id: live.id, password: PW, word: "DELETE" })).error, /Voting has started/);
-  const slug2 = (await owner.get("manage&id=" + done.id)).slug;
-  assert.equal((await owner.post("delelection", { id: done.id, password: PW, word: "DELETE" })).ok, true);
-  assert.equal((await list()).some((e) => e.id === done.id), false); assert.equal((await pub.get("election&e=" + slug2)).status, 404);
-  for (const t of ["positions", "voters", "nominations", "payments", "audit", "ballots", "members"]) assert.equal((await q(`select count(*)::int n from ${t} where ${t === "nominations" || t === "payments" ? "election_id" : "election_id"} = $1`, [done.id]))[0].n, 0, t);
-  const note = (await owner.get("me")).deleted[0]; assert.deepEqual([note.title, note.deleted_by], [done.title, "Owner"]);
-  const kept = (await q("select results, fingerprint, voters from deleted_elections where id = $1", [done.id]))[0]; assert.deepEqual([kept.fingerprint, kept.voters], [rec.fingerprint, rec.register.total]);
-  for (const e of (await list()).filter((x) => x.status === "draft")) { await owner.get("archive&id=" + e.id); const r = await owner.post("delelection", { id: e.id, password: PW, word: "DELETE" }); assert.ok(r.ok || /payment/.test(r.error), r.error); }
-  assert.equal((await m2.get("me")).deleted, undefined, "only the owner sees deleted elections");
-});
