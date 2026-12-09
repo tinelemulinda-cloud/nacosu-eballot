@@ -211,12 +211,3 @@ export async function record(e) {
   d.band("Audit log"); await d.table([["Time", 2.2], ["By", 2], ["What happened", 6]], e.log.entries.map((l) => [when(l.at), l.actor, l.message]), { size: 7.5 });
   d.sign(["System owner", "Chairperson, Electoral Commission"]); await d.save(`Election-Record-${e.union_name}-${e.title}.pdf`);
 }
-
-export async function accReceipt(a, e) {
-  const d = await Doc.make(148, 210), f = a.payment, c = ACC_CATS.find((x) => x.id === a.cat); await d.head(e, "Accreditation Fee Receipt", "Receipt no. " + f.receipt_no);
-  if (f.practice) { d.text("Practice payment. No money was paid.", 15, d.y, 9.5, { bold: true, color: RED }); d.y += 7; } d.y += 3;
-  for (const [l, v] of [["Received from", a.name], ["Category", c ? c.t : a.cat], ["Represents", a.org], ["Accreditation no.", a.acc_no || ""], ["Paid by", `${f.method}${f.payer_end ? `, number ending ${f.payer_end}` : ""}`], ["Transaction reference", f.reference], ["Date and time", when(f.at)], ["Confirmed by", f.confirmed_by]]) { d.text(l, 15, d.y, 9, { color: GREY }); d.y += d.text(v, 56, d.y, 9.5, { bold: true, w: 77 }) + 1; d.line(15, d.y - 2.6, 133, d.y - 2.6, [218, 218, 210], 0.2); d.y += 2; }
-  d.rect(15, d.y, 118, 20, [240, 240, 235]); d.text("Amount received", 19, d.y + 7, 9, { color: GREY }); d.text(money(f.amount) + ".00", 129, d.y + 9.5, 19, { bold: true, align: "right" }); d.text(words(f.amount), 19, d.y + 15.5, 9); d.y += 27;
-  d.text("This receipt covers the accreditation fee only. Issued by computer. No signature needed.", 15, d.y, 8.5, { w: 118 });
-  await d.save(`Accreditation-Fee-Receipt-${f.receipt_no}.pdf`);
-}

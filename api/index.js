@@ -46,12 +46,8 @@ const CATS = ["AG", "OB", "MD", "EC", "SC", "UM"], PAY = ["Airtel Money", "MTN M
 const VOTER = 15 * 60, STUDENT = 30 * 60, ADMIN = 8 * 3600;
 const cookie = (name, value, age) => `${name}=${value}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${age}${process.env.VERCEL ? "; Secure" : ""}`;
 
-// An approved accreditation with a fee still to pay, found by the applicant's reference.
-async function accToPay(code) {
-  return await one("select c.id, c.due, c.code, c.name, c.election_id, e.is_test, true as acc from accreditations c join elections e on e.id = c.election_id where c.code = $1 and c.status = 'approved' and c.due > 0 and e.status in ('draft','open') and not exists (select 1 from acc_payments where acc_id = c.id)", [String(code || "").trim().toUpperCase()]) || fail("There is no fee to pay.");
-}
 async function findElection(slug) {
-  const e = await one(`select id, slug, institution, title, is_test, status, closes_at, ended_at, published_at, results, fingerprint, kind, union_name, logo, listed, noms_open, petition_days, pay_info, ussd_code, acc_fees,
+  const e = await one(`select id, slug, institution, title, is_test, status, closes_at, ended_at, published_at, results, fingerprint, kind, union_name, logo, listed, noms_open, petition_days, pay_info, ussd_code,
     (status = 'open' and now() < closes_at) as voting from elections where slug = $1 and (status <> 'draft' or listed)`, [String(slug || "")]);
   return e || fail("Election not found.", 404);
 }
@@ -90,9 +86,7 @@ const NOM = `select m.id, m.pic, m.about, m.code, m.status, m.reason, m.manifest
   v.name, v.student_no, v.group_name, v.subgroup, v.year, v.union_name, (support_of(m.id)).own, (support_of(m.id)).n as signed,
   (select row_to_json(y) from (select receipt_no, amount, method, reference, payer_end, practice, confirmed_by, at from payments where nom_id = m.id) y) as payment
   from nominations m join positions p on p.id = m.position_id join voters v on v.id = m.voter_id`;
-// A card is valid once approved, in date and, where there is a fee, paid.
-const ACCVALID = "(status = 'approved' and valid_until > now() and (due = 0 or exists (select 1 from acc_payments y where y.acc_id = accreditations.id)))";
-const ACC = "id, code, cat, name, org, status, acc_no, ver, valid_until, created_at, decided_at, due, " + ACCVALID + " as valid, (status = 'approved' and due > 0 and not exists (select 1 from acc_payments y where y.acc_id = accreditations.id)) as unpaid";
+const ACC = "id, code, cat, name, org, status, acc_no, ver, valid_until, created_at, decided_at, (status = 'approved' and valid_until > now()) as valid";
 const about = (v) => { const t = String(v || "").replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim(); if (t.length > 1500) fail("Keep your message under 1,500 characters."); return t; };
 const savePhoto = (id, photo) => q("update nominations set photo = $1, pic = $2 where id = $3", [photo, sec.receiptCode().slice(0, 9), id]);
 // A candidate's photo, as a picture. Public once the nomination is submitted. Before that, only its owner and the commission.
@@ -151,15 +145,10 @@ const GET = {
     const ver = x.p.get("ver"), no = x.p.get("no"), code = x.p.get("code");
     const a = ver ? await one(`select ${ACC}, photo, election_id from accreditations where ver = $1`, [ver.toUpperCase()])
       : code ? await one(`select ${ACC}, photo, election_id from accreditations where code = $1`, [code.trim().toUpperCase()])
-      : no ? await one(`select cat, name, org, status, acc_no, valid_until, ${ACCVALID} as valid, (status = 'approved' and due > 0 and not exists (select 1 from acc_payments y where y.acc_id = accreditations.id)) as unpaid, election_id from accreditations where upper(acc_no) = $1 and election_id = $2`, [no.trim().toUpperCase(), (await findElection(x.p.get("e"))).id]) : null;
+      : no ? await one(`select cat, name, org, status, acc_no, valid_until, (status = 'approved' and valid_until > now()) as valid, election_id from accreditations where upper(acc_no) = $1 and election_id = $2`, [no.trim().toUpperCase(), (await findElection(x.p.get("e"))).id]) : null;
     if (!a) fail("No accreditation matches. The ID may be fake.", 404);
-    const { election_id, ...card } = a, election = await one("select slug, institution, title, union_name, logo, is_test, pay_online, pay_info from elections where id = $1", [election_id]);
-    if (!code) { delete election.pay_info; delete election.pay_online; return { ...card, election }; }
-    if (card.unpaid) { await money.settleFor("acc", card.id); Object.assign(card, await one(`select ${ACCVALID} as valid, (due > 0 and not exists (select 1 from acc_payments y where y.acc_id = accreditations.id)) as unpaid from accreditations where id = $1`, [card.id])); }
-    const [payment, deposit, claim] = await Promise.all([one("select receipt_no, amount, method, reference, payer_end, practice, confirmed_by, at from acc_payments where acc_id = $1", [card.id]),
-      one("select method, payer_end, amount, status, reason, provider, ext_url, created_at from deposits where acc_id = $1 order by created_at desc limit 1", [card.id]), one("select claim from accreditations where id = $1", [card.id]).then((r) => r.claim)]);
-    election.pay_now = money.canPay(election); election.pay_provider = money.provider(); delete election.pay_online;
-    return { ...card, payment, deposit, claim, election };
+    const { election_id, ...card } = a;
+    return { ...card, election: await one("select slug, institution, title, union_name, logo, is_test from elections where id = $1", [election_id]) };
   },
   async election(x) {
     // Everyone sees the same page, so on a busy day it is worked out once every few seconds, not for every visitor.
@@ -168,7 +157,7 @@ const GET = {
   },
   // For accredited observers, agents and officials. The reference on their application is their key.
   async watch(x) {
-    await limit("watch:" + x.ip, 600, 600); const a = await one(`select name, cat, election_id, ${ACCVALID} as valid from accreditations where code = $1`, [String(x.p.get("code") || "").trim().toUpperCase()]);
+    await limit("watch:" + x.ip, 600, 600); const a = await one("select name, cat, election_id, (status = 'approved' and valid_until > now()) as valid from accreditations where code = $1", [String(x.p.get("code") || "").trim().toUpperCase()]);
     if (!a || !a.valid || !WATCH.includes(a.cat)) fail("This reference cannot open the observer page. It must be an approved observer, agent or official.", 403);
     const id = a.election_id, [e, groups, members, c, log, steps] = await Promise.all([one("select slug, title, institution, union_name, logo, is_test, status, closes_at, ended_at, quorum, fingerprint, (status = 'open' and now() < closes_at) as voting from elections where id = $1", [id]), turnout(id), q("select a.name, (a.pass is not null) joined from members m join admins a on a.id = m.admin_id where m.election_id = $1 order by 1", [id]),
       one("select (select count(*)::int from voters where election_id = $1) registered, (select count(*)::int from voters where election_id = $1 and has_voted) voted, (select count(*)::int from voters where election_id = $1 and paper) paper, (select count(*)::int from ballots where election_id = $1) ballots, (select count(*)::int from receipts where election_id = $1) receipts", [id]),
@@ -209,7 +198,7 @@ const GET = {
   },
   async manage(x) {
     const id = x.p.get("id"), a = await member(x, id); await money.settleFor("election", id);
-    const e = await one(`select id, slug, institution, title, is_test, quorum, status, closes_at, (status = 'open' and now() < closes_at) as voting, results, fingerprint, ended_at, kind, union_name, logo, listed, noms_open, petition_days, pay_info, pay_online, ballot_serial, ussd_code, acc_fees, ${TODO} from elections e where id = $2`, [a.id, id]) || fail("Not found.", 404);
+    const e = await one(`select id, slug, institution, title, is_test, quorum, status, closes_at, (status = 'open' and now() < closes_at) as voting, results, fingerprint, ended_at, kind, union_name, logo, listed, noms_open, petition_days, pay_info, pay_online, ballot_serial, ussd_code, ${TODO} from elections e where id = $2`, [a.id, id]) || fail("Not found.", 404);
     const [ballot, groups, members, approvals, reg, log, noms, petitions, accs, signers] = await Promise.all([
       ballotFor(id, null, "", true), turnout(id),
       q(`select a.name, a.email, (a.pass is not null) as accepted from members m join admins a on a.id = m.admin_id where m.election_id = $1 order by a.name`, [id]),
@@ -219,9 +208,9 @@ const GET = {
       one(`select log_intact($1) as intact, (select coalesce(json_agg(l), '[]') from (select at, actor, message from audit where election_id = $1 order by id desc limit 200) l) as entries`, [id]),
       q(NOM + " where m.election_id = $1 order by p.ord, v.name", [id]),
       q(`select t.id, t.nom_id, t.grounds, t.at, t.outcome, t.note, v.student_no from petitions t join nominations m on m.id = t.nom_id join voters v on v.id = t.voter_id where m.election_id = $1 order by t.at`, [id]),
-      q(`select ${ACC}, id_type, right(id_no, 4) as id_end, phone, claim, (select row_to_json(y) from (select receipt_no, amount, method, reference, payer_end, practice, confirmed_by, at from acc_payments where acc_id = accreditations.id) y) as payment from accreditations where election_id = $1 order by created_at desc`, [id]),
+      q(`select ${ACC}, id_type, right(id_no, 4) as id_end, phone from accreditations where election_id = $1 order by created_at desc`, [id]),
       q("select s.nom_id, v.name, v.student_no, v.union_name from supporters s join nominations m on m.id = s.nom_id join voters v on v.id = s.voter_id where m.election_id = $1 order by v.name", [id])]);
-    return { ...e, ballot, turnout: groups, members, approvals, register: reg, log, noms, petitions, accs, signers, pay_mode: money.payMode(), pay_provider: money.provider(), bulk: bulkReady(), deposits: await q("select d.id, d.nom_id, d.acc_id, d.amount, d.method, d.payer_end, d.status, d.reason, d.txid, d.created_at from deposits d where d.election_id = $1 and d.status in ('pending','review') order by d.created_at", [id]), is_member: a.is_member, is_owner: a.is_owner, mail: mailReady() };
+    return { ...e, ballot, turnout: groups, members, approvals, register: reg, log, noms, petitions, accs, signers, pay_mode: money.payMode(), pay_provider: money.provider(), bulk: bulkReady(), deposits: await q("select d.id, d.nom_id, d.amount, d.method, d.payer_end, d.status, d.reason, d.txid, d.created_at from deposits d where d.election_id = $1 and d.status in ('pending','review') order by d.created_at", [id]), is_member: a.is_member, is_owner: a.is_owner, mail: mailReady() };
   },
   // Everything about an election, for its record before it is deleted. Owner only.
   async archive(x) {
@@ -229,14 +218,13 @@ const GET = {
     await one("select 1 from elections where id = $1", [uuid(id)]) || fail("Not found.", 404);
     await q("select add_log($1, $2, 'Election record downloaded by the system owner')", [id, a.name]);
     const e = await GET.manage(x);
-    const [log, payments, empty, paper, acc_payments] = await Promise.all([
+    const [log, payments, empty, paper] = await Promise.all([
       one("select log_intact($1) as intact, (select hash from audit where election_id = $1 order by id desc limit 1) as head, (select coalesce(json_agg(l), '[]') from (select at, actor, message from audit where election_id = $1 order by id) l) as entries", [id]),
       q("select y.nom_id, y.receipt_no, y.amount, y.method, y.reference, y.payer_end, y.practice, y.confirmed_by, y.at from payments y where y.election_id = $1 order by y.at", [id]),
       q("select title from positions where election_id = $1 and not active order by ord", [id]).then((l) => l.map((p) => p.title)),
-      one("select count(*)::int n from voters where election_id = $1 and paper", [id]).then((r) => r.n),
-      q("select c.acc_no, c.name, c.cat, y.receipt_no, y.amount, y.method, y.reference, y.payer_end, y.practice, y.confirmed_by, y.at from acc_payments y join accreditations c on c.id = y.acc_id where y.election_id = $1 order by y.at", [id])]);
+      one("select count(*)::int n from voters where election_id = $1 and paper", [id]).then((r) => r.n)]);
     await q("update elections set archived_at = now() where id = $1", [id]);
-    return { ...e, log, payments, empty, paper, acc_payments, made_at: new Date().toISOString() };
+    return { ...e, log, payments, empty, paper, made_at: new Date().toISOString() };
   },
   async accphoto(x) { // commission only
     const a = await one("select election_id, photo from accreditations where id = $1", [uuid(x.p.get("id"))]) || fail("Not found.", 404);
@@ -370,19 +358,6 @@ const POST = {
   },
   async decidenom(x, b) { const a = await admin(x); await q("select decide_nom($1,$2,$3,$4)", [a.id, uuid(b.nom), !!b.ok, b.ok ? "" : text(b.reason, "a reason", 400, 5)]); return { ok: true }; },
   async decidepetition(x, b) { const a = await admin(x); await q("select decide_petition($1,$2,$3,$4)", [a.id, uuid(b.petition), !!b.uphold, text(b.note, "a short reason", 400, 5)]); return { ok: true }; },
-  // Accreditation fees: amounts set by the commission, paid after approval, by the applicant's reference.
-  async accfees(x, b) {
-    const a = await member(x, b.id); if (!a.is_member) fail("Only commission members can do this.", 403);
-    const f = {}; for (const k of ["AG", "OB", "MD"]) { const n = Number(b[k] ?? 0); if (!Number.isInteger(n) || n < 0 || n > 100000) fail("Enter each fee in whole kwacha."); if (n) f[k] = n; }
-    const e = await one("update elections set acc_fees = $2 where id = $1 and status in ('draft','open') returning id", [b.id, JSON.stringify(f)]) || fail("Voting has closed, so fees can no longer change.");
-    await q("select add_log($1,$2,$3)", [e.id, a.name, "Accreditation fees set: " + (Object.entries(f).map(([k, v]) => `${k} K${v}`).join(", ") || "none")]); return { ok: true };
-  },
-  async confirmaccfee(x, b) { const a = await admin(x); return { receipt_no: (await one("select confirm_acc_fee($1,$2) r", [uuid(b.acc), a.id])).r }; },
-  async refuseaccfee(x, b) {
-    const a = await admin(x), c = await one("select id, election_id, code from accreditations where id = $1 and claim is not null and not exists (select 1 from acc_payments where acc_id = accreditations.id)", [uuid(b.acc)]) || fail("Not found.", 404);
-    if (!(await member(x, c.election_id)).is_member) fail("Only commission members can do this.", 403);
-    await q("update accreditations set claim = null where id = $1", [c.id]); await q("select add_log($1,$2,$3)", [c.election_id, a.name, "Accreditation payment details not accepted for " + c.code]); return { ok: true };
-  },
   async decideacc(x, b) { const a = await admin(x); await q("select decide_acc($1,$2,$3,$4)", [a.id, uuid(b.acc), String(b.to), sec.receiptCode().replace(/-/g, "")]); return { ok: true }; },
   async paper(x, b) { const a = await admin(x); await q("select issue_paper($1,$2,$3)", [a.id, uuid(b.id), studentNo(b.student_no)]); return { ok: true }; },
   async printballots(x, b) { const a = await admin(x), n = int(b.n, "The number of papers", 500); if (!n) fail("Enter how many papers to print."); return { start: (await one("select print_ballots($1,$2,$3) r", [a.id, uuid(b.id), n])).r }; },
@@ -451,7 +426,7 @@ const POST = {
   },
   // Money that arrived but could not be used, once the commission has dealt with it.
   async payhandled(x, b) {
-    const d = await one("select d.id, d.election_id, d.amount, coalesce(m.code, c.code) as code from deposits d left join nominations m on m.id = d.nom_id left join accreditations c on c.id = d.acc_id where d.id = $1 and d.status = 'review'", [uuid(b.deposit)]) || fail("Not found.", 404), a = await member(x, d.election_id); if (!a.is_member) fail("Only commission members can do this.", 403);
+    const d = await one("select d.id, d.election_id, d.amount, m.code from deposits d join nominations m on m.id = d.nom_id where d.id = $1 and d.status = 'review'", [uuid(b.deposit)]) || fail("Not found.", 404), a = await member(x, d.election_id); if (!a.is_member) fail("Only commission members can do this.", 403);
     const note = text(b.note, "what was done, such as refunded", 200, 4); await q("update deposits set status = 'handled', reason = reason || ' ' || $2 where id = $1 and status = 'review'", [d.id, note]);
     await q("select add_log($1,$2,$3)", [d.election_id, a.name, `Mobile money K${d.amount} for ${d.code} dealt with: ${note}`]); return { ok: true };
   },
@@ -481,22 +456,6 @@ const POST = {
     return { ok: true };
   },
   async studentout(x) { x.set.push(cookie("eb_student", "", 0)); return { ok: true }; },
-  async accpaynow(x, b) {
-    await limit("accpay:" + x.ip, 60, 3600); const m = await accToPay(b.code);
-    await money.settleFor("acc", m.id); const r = await money.start(m, await one("select is_test, pay_online, union_name from elections where id = $1", [m.election_id]), b.method, b.phone, { name: m.name });
-    return { ok: true, url: r && r.url ? r.url : undefined };
-  },
-  async accpayrestart(x, b) { const m = await accToPay(b.code); await money.restart(m.id, true); return { ok: true }; },
-  async accpay(x, b) {
-    await limit("accpay:" + x.ip, 60, 3600); const m = await accToPay(b.code);
-    if (!PAY.includes(b.method)) fail("Choose how you paid.");
-    if (await one("select 1 from deposits where acc_id = $1 and status in ('pending','review')", [m.id])) fail("An online payment for you is still being checked. Wait for it to finish first.");
-    const phone = String(b.phone || "").replace(/\D/g, ""), ref = m.is_test ? "PRACTICE-" + sec.receiptCode().slice(0, 9) : text(b.reference, "the transaction reference", 60, 4);
-    if (phone.length < 9) fail("Enter the phone or account number you paid from.");
-    await q("update accreditations set claim = $1::jsonb where id = $2", [JSON.stringify({ method: b.method, reference: ref, payer_end: phone.slice(-3) }), m.id]);
-    if (m.is_test) await q("select confirm_acc_fee($1, null)", [m.id]);
-    return { ok: true };
-  },
   async apply(x, b) {
     await limit("apply:" + x.ip, 60, 3600);
     const e = await findElection(b.e); if (e.status === "closed" || e.status === "published") fail("Accreditation has closed.");
