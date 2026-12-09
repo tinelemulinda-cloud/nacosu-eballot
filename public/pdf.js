@@ -158,7 +158,7 @@ export async function ballots(e, posts, start, n, area) {
   await d.save(start ? `Ballot-Papers-${e.union_name}-${String(start).padStart(6, "0")}-${String(start + n - 1).padStart(6, "0")}.pdf` : `Specimen-Ballot-${e.union_name}.pdf`);
 }
 export function elected(p) {
-  if (!p) return "No nominee"; if (p.candidates.length && p.candidates.length <= p.seats) return p.candidates.map((c) => c.name).join(" and ") + " (unopposed)"; const v = p.candidates.map((c) => c.votes), cut = [...v].sort((a, b) => b - a)[p.seats - 1] || 0, above = v.filter((x) => x > cut).length, at = v.filter((x) => x === cut).length, tie = cut > 0 && above + at > p.seats;
+  if (!p) return "No nominee"; const v = p.candidates.map((c) => c.votes), cut = [...v].sort((a, b) => b - a)[p.seats - 1] || 0, above = v.filter((x) => x > cut).length, at = v.filter((x) => x === cut).length, tie = cut > 0 && above + at > p.seats;
   const win = p.candidates.filter((c) => c.votes && (c.votes > cut || (c.votes === cut && !tie))).map((c) => c.name); if (tie) win.push("Tie: " + p.candidates.filter((c) => c.votes === cut).map((c) => c.name).join(" / ")); return win.join(" and ") || "No votes";
 }
 export async function results(e) {

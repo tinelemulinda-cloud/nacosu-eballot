@@ -59,11 +59,7 @@ export const turnoutCard = (t) => `<div class="card">${t.map((g) => `<div class=
 export const state = (e) => (e.voting ? '<span class="pill open">Voting open</span>' : `<span class="pill">${e.status === "draft" ? (e.noms_open ? "Nominations open" : "Being set up") : e.status === "published" ? "Results published" : "Voting closed"}</span>`);
 
 // The elected candidates for one post. `.tie` is true when the last seat is tied, and then nobody level at the cut-off is included.
-// A post with no more candidates than seats is unopposed: its candidates are elected whatever the votes.
-// Results exist only once they are published, so "unopposed" never shows before the announcement.
-export const unopposed = (p) => p.candidates.length > 0 && p.candidates.length <= p.seats;
 export function winners(p) {
-  if (unopposed(p)) { const w = [...p.candidates]; w.tie = false; w.cut = 0; w.unopposed = true; return w; }
   const all = p.candidates.map((c) => c.votes), cut = [...all].sort((a, b) => b - a)[p.seats - 1] || 0, tie = cut > 0 && all.filter((v) => v >= cut).length > p.seats;
   const w = p.candidates.filter((c) => c.votes > 0 && (c.votes > cut || (c.votes === cut && !tie))).sort((a, b) => b.votes - a.votes); w.tie = tie; w.cut = cut; return w;
 }
@@ -73,8 +69,8 @@ export function resultCards(results, paper = 0) {
     const w = winners(p), { tie, cut } = w, won = (c) => w.includes(c), total = sum(p.candidates, "votes") + p.abstain, f = (c, big) => face(c.name, c.nom, c.pic, big);
     const list = [...p.candidates].sort((a, b) => b.votes - a.votes), votes = (c) => `<span data-n="${c.votes}">${c.votes}</span> vote${c.votes === 1 ? "" : "s"}, ${pct(c.votes, total)}%`;
     return `<article class="card result"><h3>${esc(p.title)}</h3>${p.seats > 1 ? `<p class="note">${p.seats} seats</p>` : ""}
-    ${list.filter((c) => won(c)).map((c) => `<div class="winner">${f(c, true)}<div><span class="won">${w.unopposed ? "Elected unopposed" : paper ? "Most online votes" : "Elected"}</span><b>${esc(c.name)}</b><small>${esc(c.detail || "")}</small><span class="count">${votes(c)}</span></div></div>`).join("")}
-    ${tie ? '<p class="tied">This is a tie. The Electoral Commission must settle it under the constitution.</p>' : ""}${total || w.unopposed ? "" : '<p class="note">No votes were cast for this post.</p>'}${w.unopposed ? `<p class="note">${p.candidates.length > 1 ? "These candidates were" : "This candidate was"} the only one nominated for ${p.seats > 1 ? "these seats" : "this post"}.</p>` : ""}
+    ${list.filter((c) => won(c)).map((c) => `<div class="winner">${f(c, true)}<div><span class="won">${paper ? "Most online votes" : "Elected"}</span><b>${esc(c.name)}</b><small>${esc(c.detail || "")}</small><span class="count">${votes(c)}</span></div></div>`).join("")}
+    ${tie ? '<p class="tied">This is a tie. The Electoral Commission must settle it under the constitution.</p>' : ""}${total ? "" : '<p class="note">No votes were cast for this post.</p>'}
     ${list.filter((c) => !won(c)).map((c) => `<div class="other">${f(c)}<div class="res"><div><span>${esc(c.name)}${tie && c.votes === cut ? ' <b class="no">Tied</b>' : ""}</span><span class="count">${votes(c)}</span></div>${bar(c.votes, total)}</div></div>`).join("")}
     <p class="note">Abstained: ${p.abstain}</p></article>`;
   }).join("");
