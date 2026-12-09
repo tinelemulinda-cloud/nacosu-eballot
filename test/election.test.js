@@ -468,6 +468,48 @@ test("a backup can rebuild everything in an empty database", async () => {
   assert.ok((await owner.post("create", { institution: "T", title: "After", is_test: true, union_name: "A" })).id, "new records still work");
 });
 
+test("accreditation fees: set by the commission, paid after approval, card valid only once paid", async () => {
+  await q("delete from rate_limits"); const real = globalThis.fetch, links = {}; let n = 0;
+  globalThis.fetch = async (url, o) => { const u = new URL(url), J = (d, status = 200) => new Response(JSON.stringify(d), { status });
+    if (o.method === "POST") { const b = JSON.parse(o.body); const k = "acc-link-" + ++n; links[k] = { id: k, amount: b.amount, currency: "ZMW", status: "ACTIVE", reference: null, url: "https://moneywise.blueopus.cloud/pl/a" + n }; return J(links[k], 201); }
+    const l = links[decodeURIComponent(u.pathname.split("/").pop())]; return l ? J(l) : J({ error: "Not found" }, 404); };
+  const make = async (is_test) => { const e = (await owner.post("create", { institution: "T", title: "Fees", is_test, union_name: "AF" })).id; await owner.post("voters", { id: e, rows: [{ student_no: "F-1", name: "Fee Payer" }] }); await owner.post("saveballot", { id: e, posts: true, positions: [{ title: "P" }] }); await owner.post("stage", { id: e, listed: true, noms_open: true }); return [e, (await owner.get("manage&id=" + e)).slug]; };
+  const apply = async (s, cat, idno) => (await pub.post("apply", { e: s, cat, name: "Applicant " + idno, org: "Org", id_type: "NRC", id_no: idno, phone: "0977000000", photo: PHOTO, agree: true })).code;
+  const approve = async (e, code) => { const a = (await owner.get("manage&id=" + e)).accs.find((x) => x.code === code); await owner.post("decideacc", { acc: a.id, to: "approved" }); return a.id; };
+  try {
+    const [e, s] = await make(false);
+    assert.equal((await m2.post("accfees", { id: e, AG: 50 })).status, 403); assert.match((await owner.post("accfees", { id: e, AG: -1 })).error, /whole kwacha/);
+    assert.equal((await owner.post("accfees", { id: e, AG: 50, OB: 20, MD: 0, EC: 99 })).ok, true); assert.deepEqual((await pub.get("election&e=" + s)).election?.acc_fees ?? (await owner.get("manage&id=" + e)).acc_fees, { AG: 50, OB: 20 });
+    const agent = await apply(s, "AG", "FEE/1"), press = await apply(s, "MD", "FEE/2"), cop = await apply(s, "SC", "FEE/3");
+    assert.equal((await pub.post("accpay", { code: agent, method: "Airtel Money", phone: "0977000000", reference: "X1" })).error, "There is no fee to pay.", "nothing to pay before approval");
+    const ag = await approve(e, agent); await approve(e, press); await approve(e, cop);
+    let me = await pub.get("acc&code=" + agent); assert.deepEqual([me.valid, me.unpaid, me.due], [false, true, 50], "approved but not paid is not valid");
+    assert.equal((await pub.get("acc&code=" + press)).valid, true, "media is free here"); assert.equal((await pub.get("acc&code=" + cop)).valid, true, "security never pays");
+    const k = (await owner.get("manage&id=" + e)).accs.find((x) => x.id === ag); assert.equal((await pub.get("acc&ver=" + k.ver)).valid, false); assert.equal((await pub.get("acc&ver=" + k.ver)).pay_info, undefined);
+    assert.equal((await pub.get("watch&code=" + agent)).status, 403, "an unpaid agent cannot watch");
+    // Paid another way: the commission checks the reference.
+    assert.equal((await pub.post("accpay", { code: agent, method: "Airtel Money", phone: "0977000000", reference: "AF-REF-1" })).ok, true); assert.equal((await pub.get("acc&code=" + agent)).claim.reference, "AF-REF-1");
+    assert.equal((await m3.post("confirmaccfee", { acc: ag })).status, 400);
+    const { receipt_no } = await owner.post("confirmaccfee", { acc: ag }); assert.match(receipt_no, /^AF\/AF\/\d{4}\/0001$/);
+    me = await pub.get("acc&code=" + agent); assert.deepEqual([me.valid, me.unpaid, me.payment.amount], [true, false, 50]); assert.equal((await pub.get("acc&ver=" + k.ver)).valid, true);
+    assert.match((await owner.post("confirmaccfee", { acc: ag })).error, /already paid/);
+    // A second observer reuses the same reference: refused.
+    const ob = await apply(s, "OB", "FEE/4"), obId = await approve(e, ob); await pub.post("accpay", { code: ob, method: "MTN MoMo", phone: "0966000000", reference: "af-ref-1" });
+    assert.match((await owner.post("confirmaccfee", { acc: obId })).error, /already used/); assert.equal((await owner.post("refuseaccfee", { acc: obId })).ok, true); assert.equal((await pub.get("acc&code=" + ob)).claim, null);
+    // Online through MoneyWise.
+    process.env.MONEYWISE_API_KEY = "mwp_live_test"; process.env.MONEYWISE_PRODUCT_ID = "prod-1"; await owner.post("payonline", { id: e, on: true });
+    assert.equal((await pub.get("acc&code=" + ob)).election.pay_now, true);
+    const r = await pub.post("accpaynow", { code: ob, method: "Airtel Money", phone: "0977 123 456" }); assert.match(r.url, /^https:\/\/moneywise/);
+    const dep = (await q("select * from deposits where acc_id = $1", [obId]))[0]; assert.deepEqual([dep.amount, dep.nom_id, dep.status], [20, null, "pending"]);
+    links[dep.ext_id].status = "PAID"; links[dep.ext_id].reference = "MW-9"; await q("update deposits set checked_at = null");
+    me = await pub.get("acc&code=" + ob); assert.deepEqual([me.valid, me.payment.reference, me.payment.confirmed_by], [true, "MW-9", "MoneyWise, automatically"]);
+    // Practice elections record a practice payment straight away.
+    const [e2, s2] = await make(true); await owner.post("accfees", { id: e2, AG: 10 }); const pc = await apply(s2, "AG", "FEE/5"); await approve(e2, pc);
+    await pub.post("accpay", { code: pc, method: "Airtel Money", phone: "0970000000" }); me = await pub.get("acc&code=" + pc); assert.deepEqual([me.valid, me.payment.practice], [true, true]);
+    const rec = await owner.get("archive&id=" + e); assert.equal(rec.acc_payments.length, 2);
+  } finally { globalThis.fetch = real; delete process.env.MONEYWISE_API_KEY; delete process.env.MONEYWISE_PRODUCT_ID; }
+});
+
 test("deleting an election: owner only, record first, never while voting, a note is kept", async () => {
   const list = async () => (await owner.get("me")).elections, all = await list(), pick = (st) => all.find((e) => e.status === st && !e.voting);
   const done = pick("published"), live = all.find((e) => e.voting); assert.ok(done && live, "the earlier tests left a published and an open election");
