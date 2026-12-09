@@ -4,6 +4,8 @@ import { app, $, esc, when, pct, sum, api, show, on, ERR, CLOCK, countdown, turn
 import { HEIS, PROVINCES, DISTRICTS, NAT_TITLES, councilPosts, ACC_CATS, ID_TYPES, DECLS, CN_DECLS, PAY, CHECKOUT, level } from "./data.js";
 import * as adm from "./admin.js";
 import * as lang from "./lang.js";
+// The fonts come from Google. They are added here, not in the page, so a slow connection to Google never keeps the site blank.
+document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@700&family=Inter:wght@400;600&display=swap" }));
 const pdf = () => import("./pdf.js");
 const tile = (href, title, text, badge) => `<a class="tile" href="${href}"><b>${title}${badge ? ` <span class="pill">${badge}</span>` : ""}</b><small>${text}</small></a>`;
 const etile = (e) => `<a class="tile" href="#/e/${esc(e.slug)}">${state(e)}${e.is_test ? ' <span class="pill">Practice</span>' : ""}<b>${esc(e.title)}</b><small>${esc(e.institution)}${e.voting ? `<br>Closes ${when(e.closes_at)}` : ""}</small></a>`;
