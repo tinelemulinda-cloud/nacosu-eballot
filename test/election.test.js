@@ -394,7 +394,7 @@ test("MoneyWise: checkout page, paid, cancelled, started again, wrong amount, fa
   // A pretend MoneyWise that follows its published payment-link API.
   globalThis.fetch = async (url, o) => {
     const u = new URL(url); seen.push([o.method, u.host + u.pathname, o.headers.authorization]); if (mode === "down") throw new Error("down"); const J = (d, status = 200) => new Response(JSON.stringify(d), { status });
-    if (o.method === "POST") { const b = JSON.parse(o.body); if (mode === "auth") return J({ error: "Invalid API key" }, 401); if (mode === "dup") return J({ ...links["link-1"] }, 201);
+    if (o.method === "POST") { const b = JSON.parse(o.body); if (mode === "auth") return J({ error: "Invalid API key" }, 401); if (mode === "dup") return J({ ...links["link-1"] }, 201); if (mode === "unlisted" && b.redirect_url) return J({ error: "`redirect_url` origin is not on this organisation's allowed origins." }, 400);
       assert.equal(b.product_id, "prod-1"); assert.equal(typeof b.amount, "number"); lastBody = b; assert.match(b.customer_phone, /^\+260\d{9}$/); assert.ok(b.customer_name);
       const id = "link-" + ++n; links[id] = { id, amount: b.amount, currency: "ZMW", status: "ACTIVE", reference: null, url: "https://moneywise.blueopus.cloud/pl/tok" + n }; return J(links[id], 201); }
     const l = links[decodeURIComponent(u.pathname.split("/").pop())]; return l ? J(l) : J({ error: "Not found" }, 404);
@@ -409,7 +409,7 @@ test("MoneyWise: checkout page, paid, cancelled, started again, wrong amount, fa
     await owner.post("payonline", { id, on: true }); assert.equal((await v.get("mine")).election.pay_now, true);
     assert.match((await v.post("paynow", { ...go, method: "Bank deposit" })).error, /how you will pay/); assert.match((await v.post("paynow", { ...go, phone: "123" })).error, /Zambian/);
     let r = await v.post("paynow", go); assert.equal(r.url, "https://moneywise.blueopus.cloud/pl/tok1"); assert.deepEqual(seen.at(-1), ["POST", "moneywise.blueopus.cloud/api/v1/payment-links", "Bearer mwp_live_test"]);
-    assert.equal(lastBody.redirect_url, undefined, "return addresses are not sent until switched on");
+    assert.deepEqual([lastBody.redirect_url, lastBody.callback_url], [`http://x/#/e/${slug}/me`, "http://x/api?r=mwcb"]);
     let d = await last(); assert.deepEqual([d.provider, d.ext_id, d.status, d.amount], ["moneywise", "link-1", "pending", 250]); assert.equal((await v.get("mine")).nom.deposit.ext_url, r.url);
     assert.match((await v.post("paynow", go)).error, /already waiting/);
     await pub.post("mwcb", { id: "link-1", status: "PAID" }); assert.equal((await v.get("mine")).nom.payment, null, "a callback saying PAID is not believed");
@@ -417,8 +417,8 @@ test("MoneyWise: checkout page, paid, cancelled, started again, wrong amount, fa
     let nm = (await v.get("mine")).nom; assert.deepEqual([nm.payment.amount, nm.payment.reference, nm.payment.practice, nm.payment.confirmed_by, nm.payment.method], [250, "REF-1", false, "MoneyWise, automatically", "MTN MoMo"]);
     assert.equal((await q("select count(*)::int n from payments where election_id = $1", [id]))[0].n, 1);
     // Started again, then paid on the old page anyway: it still counts.
-    process.env.MONEYWISE_RETURN_URLS = "1"; v = await cand(2); await v.post("paynow", { ...go, method: "Visa or Mastercard" });
-    assert.deepEqual([lastBody.redirect_url, lastBody.callback_url], [`http://x/#/e/${slug}/me`, "http://x/api?r=mwcb"]); delete process.env.MONEYWISE_RETURN_URLS; d = await last(); assert.equal((await v.post("payrestart")).ok, true); assert.equal((await last()).status, "failed");
+    v = await cand(2); await v.post("paynow", { ...go, method: "Visa or Mastercard" });
+    d = await last(); assert.equal((await v.post("payrestart")).ok, true); assert.equal((await last()).status, "failed");
     links[d.ext_id].status = "PAID"; await later(); nm = (await v.get("mine")).nom; assert.equal(nm.payment.method, "Visa or Mastercard", "money paid on an abandoned page still counts");
     // Cancelled, wrong amount, MoneyWise refusing or down.
     v = await cand(3); await v.post("paynow", go); d = await last(); links[d.ext_id].status = "CANCELLED"; await later(); nm = (await v.get("mine")).nom; assert.deepEqual([nm.payment, nm.deposit.status], [null, "failed"]); assert.match(nm.deposit.reason, /cancelled/);
@@ -428,10 +428,12 @@ test("MoneyWise: checkout page, paid, cancelled, started again, wrong amount, fa
     // A link id that cannot be saved ends cleanly, and the candidate can try again straight away.
     await q("delete from rate_limits"); mode = "dup"; assert.match((await v.post("paynow", go)).error, /could not be opened/); assert.equal((await last()).status, "failed"); mode = "ok";
     assert.match((await v.post("paynow", go)).url, /^https:\/\/moneywise/, "not stuck waiting"); assert.equal((await last()).status, "pending");
+    // MoneyWise has not allowed this site's address: the fee can still be paid, only without the way back.
+    await q("delete from rate_limits"); await v.post("payrestart"); mode = "unlisted"; seen = []; assert.match((await v.post("paynow", go)).url, /^https:\/\/moneywise/); assert.equal(seen.filter((c) => c[0] === "POST").length, 2); assert.equal(lastBody.redirect_url, undefined); mode = "ok";
     // MoneyWise is real money: never for practice elections.
     await owner.post("create", { institution: "T", title: "Practice", is_test: true, union_name: "PR" }).then(async (p) => { id = p.id; await owner.post("voters", { id, rows: [{ student_no: "W-9", name: "Wise9 Er" }] }); await owner.post("saveballot", { id, posts: true, positions: [{ title: "P", fee: 5 }] }); await owner.post("stage", { id, listed: true, noms_open: true }); slug = (await owner.get("manage&id=" + id)).slug; });
     v = await cand(9); assert.equal((await v.get("mine")).election.pay_now, false); assert.match((await v.post("paynow", go)).error, /not available/);
-  } finally { globalThis.fetch = real; delete process.env.MONEYWISE_API_KEY; delete process.env.MONEYWISE_PRODUCT_ID; delete process.env.PAWAPAY_TOKEN; delete process.env.MONEYWISE_RETURN_URLS; }
+  } finally { globalThis.fetch = real; delete process.env.MONEYWISE_API_KEY; delete process.env.MONEYWISE_PRODUCT_ID; delete process.env.PAWAPAY_TOKEN; }
 });
 
 test("observers see every action but no votes, codes, emails or student numbers", async () => {
