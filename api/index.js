@@ -390,7 +390,8 @@ const POST = {
   // Sends a mobile money request to the candidate's phone.
   async paynow(x, b) {
     const v = await student(x), m = await one("select id, due, code, election_id from nominations where voter_id = $1 and status = 'collecting' and not exists (select 1 from payments where nom_id = nominations.id)", [v.id]) || fail("There is no fee to pay.");
-    await money.settleFor("nom", m.id); const r = await money.start(m, await one("select is_test, pay_online, union_name from elections where id = $1", [m.election_id]), b.method, b.phone, { name: v.name, email: v.email });
+    await money.settleFor("nom", m.id); const e = await one("select slug, is_test, pay_online, union_name from elections where id = $1", [m.election_id]);
+    const r = await money.start(m, e, b.method, b.phone, { name: v.name, email: v.email, origin: x.origin, slug: e.slug });
     return { ok: true, url: r && r.url ? r.url : undefined }; // MoneyWise: the checkout page to open
   },
   // MoneyWise: the candidate gives up on a checkout page and wants a new one. Money paid on the old page still counts.
