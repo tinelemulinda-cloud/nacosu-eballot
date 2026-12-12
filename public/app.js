@@ -1,7 +1,7 @@
 import { playDrop, calm } from "./motion.js";
 import { tryHTML, startTry } from "./try.js";
 import { app, $, esc, when, pct, sum, api, show, on, ERR, CLOCK, countdown, turnoutRing, turnoutCard, state, resultCards, face, logoColour } from "./ui.js";
-import { HEIS, PROVINCES, DISTRICTS, NAT_TITLES, councilPosts, ACC_CATS, ID_TYPES, DECLS, CN_DECLS, PAY, CHECKOUT, level } from "./data.js";
+import { HEIS, PROVINCES, DISTRICTS, NAT_TITLES, PROV_POSTS, councilPosts, ACC_CATS, ID_TYPES, DECLS, CN_DECLS, PAY, CHECKOUT, level } from "./data.js";
 import * as adm from "./admin.js";
 import * as lang from "./lang.js";
 // The fonts come from Google. They are added here, not in the page, so a slow connection to Google never keeps the site blank.
@@ -46,7 +46,7 @@ async function uni(name) {
 }
 async function council() {
   const list = (await api("elections")).filter((e) => e.kind === "council");
-  show(`<h1>NACOSU council elections</h1><p class="sub">Union executives elect the National Executive (${NAT_TITLES.length} posts), eight posts in each province, and a Coordinator and Vice Coordinator in each district.</p>${list.map(etile).join("") || '<div class="card">No council election has been announced yet.</div>'}<a class="btn alt" href="#/">Home</a>`);
+  show(`<h1>NACOSU council elections</h1><p class="sub">Union executives elect the National Executive (${NAT_TITLES.length} posts), ${PROV_POSTS.length} posts (${PROV_POSTS.reduce((t, p) => t + p[1], 0)} seats) in each province, and a District Coordinator in each district.</p>${list.map(etile).join("") || '<div class="card">No council election has been announced yet.</div>'}<a class="btn alt" href="#/">Home</a>`);
 }
 
 /* ---------- One election ---------- */

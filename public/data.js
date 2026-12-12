@@ -18,9 +18,11 @@ export const DISTRICTS = {
  "Southern":["Chikankata","Chirundu","Choma","Gwembe","Itezhi-Tezhi","Kalomo","Kazungula","Livingstone","Mazabuka","Monze","Namwala","Pemba","Siavonga","Sinazongwe","Zimba"],
  "Western":["Kalabo","Kaoma","Limulunga","Luampa","Lukulu","Mitete","Mongu","Mulobezi","Mwandi","Nalolo","Nkeyema","Senanga","Sesheke","Shangombo","Sikongo","Sioma"]
 };
-export const PROV_POSTS = [["Provincial Coordinator",1],["Vice Provincial Coordinator",1],["Provincial Secretary General",1],["Provincial Treasurer",1],["Provincial Academic Affairs Secretary",1],["Provincial Communication Director",1],["Provincial Women's League Leader",1],["Provincial Committee Members",2]];
-export const DIST_POSTS = ["District Coordinator","Vice District Coordinator"];
-export const NAT_TITLES = ["Chairperson","Vice Chairperson","Secretary General (Administration)","Secretary General (Special Duties)","Treasurer General","National Media and Communications Director","Secretary of Information and Media / Spokesperson","Secretary of Education","Secretary of Universities","Secretary of Colleges","Secretary of Health and Sanitation","Secretary of Recreation","Secretary of International Affairs","Secretary of Gender Affairs","Secretary of Constitutional and Legal Affairs","Director of Special Duties"];
+export const PROV_POSTS = [["Provincial Coordinator",1],["Vice Provincial Coordinator",1],["Provincial Secretary",1],["Provincial Treasurer",1],["Provincial Communications Officer",1],["Provincial Women's League Leader",1],["Provincial Committee Members",3]];
+export const DIST_POSTS = ["District Coordinator"];
+// NACOSU restructured national structure (December 2026): top leadership and national secretaries are elected.
+// Directorates, the Women's League committee and the Consultancy Board are appointed, so they are not on the ballot.
+export const NAT_TITLES = ["Chairperson", "Vice Chairperson – Administration", "Vice Chairperson – Student Affairs", "Secretary General – Administration", "Secretary General – Special Duties", "Treasurer General", "Secretary – Information & Media (Spokesperson)", "Secretary – Education", "Secretary – Universities", "Secretary – Colleges & TEVETA", "Secretary – Private Institutions", "Secretary – Graduate Affairs", "Secretary – Constitutional & Legal Affairs", "Secretary – Health", "Secretary – Sports & Recreation", "Secretary – Culture & Entertainment", "Secretary – International Student Cooperation", "Secretary – Persons Living with Disabilities", "Secretary – Gender & Social Welfare (Women's League Coordinator)", "Secretary – Technology & Innovation", "Secretary – Agriculture & Production", "Secretary – Student Enterprise & Cooperatives"];
 export const ACC_CATS = [
  {id:"AG", t:"Polling agent", c:"#E58A2B", org:"Candidate represented"},
  {id:"OB", t:"Election monitor / observer", c:"#2E7D2B", org:"Organisation"},
