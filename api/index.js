@@ -202,7 +202,7 @@ const GET = {
     const list = await q(`select e.id, e.institution, e.title, e.status, e.is_test, e.kind, (e.status = 'open' and now() < e.closes_at) as voting, ${TODO} from elections e
       where $2 or exists (select 1 from members m where m.election_id = e.id and m.admin_id = $1) order by e.created_at desc`, [a.id, a.is_owner]);
     const idsOk = a.is_owner || (await one("select approves_ids from admins where id = $1", [a.id])).approves_ids;
-    return { name: a.name, is_owner: a.is_owner, ids: idsOk, ids_waiting: idsOk ? (await one("select count(*)::int n from leader_ids where status = 'pending'")).n : 0, elections: list, mail: mailReady(), backup: a.is_owner ? await one("select set_at, last_at, last_bytes, last_note, (last_at is null or last_at < now() - interval '3 days') as stale from backup_cfg") : undefined };
+    return { name: a.name, is_owner: a.is_owner, ids: idsOk, ids_waiting: idsOk ? (await one("select count(*)::int n from leader_ids where status = 'pending'")).n : 0, elections: list, mail: mailReady(), deleted: a.is_owner ? await q("select title, institution, status, deleted_at, deleted_by from deleted_elections order by deleted_at desc limit 50") : undefined, backup: a.is_owner ? await one("select set_at, last_at, last_bytes, last_note, (last_at is null or last_at < now() - interval '3 days') as stale from backup_cfg") : undefined };
   },
   async manage(x) {
     const id = x.p.get("id"), a = await member(x, id); await money.settleFor("election", id);
@@ -234,6 +234,20 @@ const GET = {
       approvers: a.is_owner ? await q("select id, name, email, approves_ids from admins where pass is not null and not is_owner order by name") : undefined };
   },
   async lidphoto(x) { await idApprover(x); return { photo: (await one("select photo from leader_ids where id = $1", [uuid(x.p.get("id"))]) || fail("Not found.", 404)).photo }; },
+  // Everything about an election, for its record before it is deleted. Owner only.
+  async archive(x) {
+    const id = x.p.get("id"), a = await admin(x); if (!a.is_owner) fail("Only the system owner can do this.", 403);
+    await one("select 1 from elections where id = $1", [uuid(id)]) || fail("Not found.", 404);
+    await q("select add_log($1, $2, 'Election record downloaded by the system owner')", [id, a.name]);
+    const e = await GET.manage(x);
+    const [log, payments, empty, paper] = await Promise.all([
+      one("select log_intact($1) as intact, (select hash from audit where election_id = $1 order by id desc limit 1) as head, (select coalesce(json_agg(l), '[]') from (select at, actor, message from audit where election_id = $1 order by id) l) as entries", [id]),
+      q("select y.nom_id, y.receipt_no, y.amount, y.method, y.reference, y.payer_end, y.practice, y.confirmed_by, y.at from payments y where y.election_id = $1 order by y.at", [id]),
+      q("select title from positions where election_id = $1 and not active order by ord", [id]).then((l) => l.map((p) => p.title)),
+      one("select count(*)::int n from voters where election_id = $1 and paper", [id]).then((r) => r.n)]);
+    await q("update elections set archived_at = now() where id = $1", [id]);
+    return { ...e, log, payments, empty, paper, made_at: new Date().toISOString() };
+  },
   async accphoto(x) { // commission only
     const a = await one("select election_id, photo from accreditations where id = $1", [uuid(x.p.get("id"))]) || fail("Not found.", 404);
     await member(x, a.election_id); return { photo: a.photo };
@@ -528,6 +542,12 @@ const POST = {
     }
     if (good.size) await setup(b.id, a, "voters", [...good.values()]);
     return { saved: good.size, skipped: bad.slice(0, 20), skippedCount: bad.length };
+  },
+  async delelection(x, b) {
+    const a = await admin(x); if (!a.is_owner) fail("Only the system owner can delete an election.", 403);
+    if (String(b.word || "") !== "DELETE") fail("Type DELETE in capital letters.");
+    if (!(await sec.checkPassword(b.password, (await one("select pass from admins where id = $1", [a.id])).pass))) fail("Wrong password.", 403);
+    await q("select delete_election($1, $2)", [uuid(b.id), a.name]); return { ok: true };
   },
   async removevoter(x, b) { return setup(b.id, await member(x, b.id), "remove_voter", { student_no: studentNo(b.student_no) }); },
   async clearvoters(x, b) { return setup(b.id, await member(x, b.id), "clear_voters", {}); },

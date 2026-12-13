@@ -207,3 +207,22 @@ export async function leaderCard(l) {
   for (const c of ["1. This card shows that the holder serves NACOSU in the position and post on the front.", "2. It is personal and may not be lent to anyone.", "3. It ends on the date shown, or earlier if the holder leaves the post.", "4. NACOSU may revoke it at any time.", "5. Scan the QR code on the front to check that it is genuine and still valid."]) t += d.text(c, 4, t, 5.6, { w: 77 }) + 1;
   d.line(4, 44, 40, 44); d.text("Secretary General, NACOSU", 4, 47, 5.4); d.text("If found, return to NACOSU.", 4, 51, 5.4); await d.save(`NACOSU-Leader-ID-${l.card_no.split("/").slice(-2).join("-")}-${l.name}.pdf`);
 }
+
+// Everything about an election, downloaded before it is deleted.
+export async function record(e) {
+  const d = await Doc.make(), S = { draft: "Being set up", open: "Voting open", closed: "Voting closed, results not published", published: "Results published" }, voted = e.turnout.reduce((t, g) => t + g.voted, 0);
+  await d.head(e, "Election Record", `Downloaded on ${when(e.made_at)} before the election was deleted from eBallot. Keep it with the Commission's papers.`);
+  d.band("Summary");
+  await d.table([["Detail", 2, true], ["Record", 4]], [["Type", e.is_test ? "Practice" : "Official"], ["Status", S[e.status]], [e.status === "draft" ? "Voting was set to close" : "Voting closed", when(e.ended_at || e.closes_at)],
+    ["Registered voters", e.register.total], ["Voted online", `${voted}${e.register.total ? ` (${Math.round(voted / e.register.total * 100)}%)` : ""}`], ["Paper ballots issued", e.paper],
+    ["Commission members", e.members.map((m) => m.name + (m.accepted ? "" : " (invited)")).join(", ") || "None"], ["Audit log", e.log.intact ? `Intact, ${e.log.entries.length} entries` : "CHANGED outside the system"],
+    ["Last audit entry fingerprint", e.log.head || "None"], ["Results fingerprint", e.fingerprint || "Results were not published"]], { size: 9.5 });
+  if (e.results) { d.band("Results"); await d.table([["Position", 3, true], ["Elected", 3, true], ["Votes", 5]], [...e.results.map((p) => [p.title, elected(p), p.candidates.map((c) => `${c.name}: ${c.votes}`).join("; ") + `; Abstained: ${p.abstain}`]), ...e.empty.map((t) => [t, "No nominee", ""])], { size: 9 }); }
+  else { d.band("Results"); d.y += 2; d.y += d.text(e.status === "draft" ? "Voting never opened, so there are no results." : "The results were not published. Votes are not shown in this record.", 15, d.y + 3, 9.5, { w: 180 }) + 6; }
+  if (voted) { d.band("Turnout"); await d.table([["Group", 4, true], ["Registered", 1.5], ["Voted", 1.5]], e.turnout.map((g) => [g.name, g.registered, g.voted])); }
+  if (e.noms.length) { d.band("Nominations"); await d.table([["Position", 3, true], ["Candidate", 3, true], ["Student no.", 1.8], ["Code", 2], ["Fee", 2], ["Status", 2], ["Reason", 3]], e.noms.map((n) => [n.title, n.name, n.student_no, n.code, n.payment ? `${money(n.payment.amount)}, ${n.payment.receipt_no}` : n.due ? "Not paid" : "No fee", ST[n.status], n.reason || ""]), { size: 8 }); }
+  if (e.petitions.length) { d.band("Petitions"); await d.table([["Against", 2, true], ["Filed by", 1.4], ["Date", 2], ["Grounds", 4], ["Decision", 4]], e.petitions.map((t) => [(e.noms.find((n) => n.id === t.nom_id) || {}).name, t.student_no, when(t.at), t.grounds, t.outcome ? `${t.outcome}. ${t.note}` : "Not decided"]), { size: 8 }); }
+  if (e.payments.length) { const nm = (k) => (e.noms.find((n) => n.id === k) || {}).name || ""; d.band(`Fees paid: ${money(e.payments.filter((y) => !y.practice).reduce((t, y) => t + y.amount, 0))}`); await d.table([["Receipt", 2.4, true], ["Candidate", 3], ["Amount", 1.3], ["Paid by", 2.6], ["Reference", 2.6], ["Date", 2.2], ["Confirmed by", 2]], e.payments.map((y) => [y.receipt_no, nm(y.nom_id), money(y.amount) + (y.practice ? " (practice)" : ""), y.method + (y.payer_end ? `, ending ${y.payer_end}` : ""), y.reference, when(y.at), y.confirmed_by]), { size: 8 }); }
+  d.band("Audit log"); await d.table([["Time", 2.2], ["By", 2], ["What happened", 6]], e.log.entries.map((l) => [when(l.at), l.actor, l.message]), { size: 7.5 });
+  d.sign(["System owner", "Chairperson, Electoral Commission"]); await d.save(`Election-Record-${e.union_name}-${e.title}.pdf`);
+}
