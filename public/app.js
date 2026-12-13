@@ -6,7 +6,7 @@ import * as adm from "./admin.js";
 import * as lang from "./lang.js";
 // The fonts come from Google. They are added here, not in the page, so a slow connection to Google never keeps the site blank.
 document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@700&family=Inter:wght@400;600&display=swap" }));
-const pdf = () => import("./pdf.js");
+const pdf = () => import("./pdf.js"), ids = () => import("./ids.js");
 const tile = (href, title, text, badge) => `<a class="tile" href="${href}"><b>${title}${badge ? ` <span class="pill">${badge}</span>` : ""}</b><small>${text}</small></a>`;
 const etile = (e) => `<a class="tile" href="#/e/${esc(e.slug)}">${state(e)}${e.is_test ? ' <span class="pill">Practice</span>' : ""}<b>${esc(e.title)}</b><small>${esc(e.institution)}${e.voting ? `<br>Closes ${when(e.closes_at)}` : ""}</small></a>`;
 
@@ -19,6 +19,7 @@ async function home() {
   <div class="statsrow t-in"><div><b data-n="${HEIS.length}">${HEIS.length}</b><small>institutions</small></div><div><b data-n="10">10</b><small>provinces</small></div><div><b data-n="116">116</b><small>districts</small></div><div><b data-n="${posts}">${posts}</b><small>council posts</small></div></div></section>
   <a class="tile anim" href="#/unis"><span class="ic o"><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#B5620F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6"/><path d="M5 10v9M19 10v9M9 10v9M15 10v9M3 21h18"/></svg></span><span><b>University &amp; college elections</b><small>Nominations, accreditation, voting and results</small></span><span class="arr" aria-hidden="true">›</span></a>
   <a class="tile anim" href="#/council"><span class="ic g"><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#2E7D2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="3"/><circle cx="5" cy="10" r="2"/><circle cx="19" cy="10" r="2"/><path d="M7 21v-3a5 5 0 0110 0v3M2 19v-1a3 3 0 014-3M22 19v-1a3 3 0 00-4-3"/></svg></span><span><b>NACOSU council elections</b><small>National, provincial and district posts</small></span><span class="arr" aria-hidden="true">›</span></a>
+  <a class="tile anim" href="#/ids"><span class="ic g"><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#2E7D2B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14 10h4M14 13h3"/></svg></span><span><b>NACOSU leaders' ID</b><small>Apply for or check a leader's photo ID</small></span><span class="arr" aria-hidden="true">›</span></a>
   ${now.length ? `<h2>Happening now</h2>${now.map(etile).join("")}` : ""}<div id="inst"></div><h2>Try it yourself</h2>${tryHTML()}`);
   const F = [[6, 14, 0, "#B8262C", -20], [18, 11, 3, "#3E9B3A", 25], [30, 16, 6, "#E58A2B", -35], [44, 12, 1.5, "#3E9B3A", 15], [58, 15, 4.5, "#B8262C", 30], [70, 13, 2, "#E58A2B", -15], [82, 17, 7, "#3E9B3A", 40], [92, 12, 5, "#B8262C", -25], [12, 18, 9, "#E58A2B", 20], [64, 19, 10, "#3E9B3A", -30]];
   app.querySelectorAll(".fly").forEach((f, i) => { const [l, d, w, c, r] = F[i]; f.style.left = l + "%"; f.style.animationDuration = d + "s"; f.style.animationDelay = w + "s"; f.style.setProperty("--c", c); f.style.setProperty("--r", r + "deg"); });
@@ -320,8 +321,10 @@ async function route() {
   const [, a, b, c, d] = location.hash.split("/").map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   try {
     if (a === "setup") adm.setup(); else if (a === "invite") adm.invite(b); else if (a === "forgot") adm.forgot(); else if (a === "reset") adm.reset(b);
+    else if (a === "admin" && b === "ids") await (await ids()).admin();
     else if (a === "admin") await (b === "password" ? adm.password() : b === "words" ? adm.words(c) : b === "backup" ? adm.backup() : b ? adm.manage(b, c || "overview") : adm.admin());
     else if (a === "unis") await unis(); else if (a === "u" && b) await uni(b); else if (a === "council") await council();
+    else if (a === "ids") await (b === "apply" ? (await ids()).apply() : (await ids()).home()); else if (a === "lid" && b) await (await ids()).status({ code: b }); else if (a === "l" && b) await (await ids()).status({ ver: b });
     else if (a === "a" && b) await accStatus({ ver: b }); else if (a === "acc" && b) await accStatus({ code: b }); else if (a === "watch" && b) await watch(b);
     else if (a === "e" && b) await (c === "petition" ? petition(b, d) : c === "c" ? profile(b, d) : ({ vote, register, board, me, support, noms, accredit, acc: accCheck, ussd: ussdPage, pin }[c] || election)(b));
     else await home();

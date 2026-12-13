@@ -47,3 +47,16 @@ export const councilPosts = () => [...NAT_TITLES.map((title) => ({ title, seats:
 export const level = (p) => (!p.only_group ? "national" : p.only_group.includes(" / ") ? "district" : "provincial");
 export const PAY = ["Airtel Money", "MTN MoMo", "Zamtel Money", "Bank deposit"];
 export const CHECKOUT = ["Airtel Money", "MTN MoMo", "Visa or Mastercard"]; // MoneyWise; the same list is in lib/pay.js
+
+// NACOSU's offices (restructured national structure, December 2026), for leaders' ID cards.
+// "where": "province" or "district" when the holder serves one area.
+export const STRUCTURE = [
+  { t: "Top Leadership", posts: ["Chairperson", "Vice Chairperson – Administration", "Vice Chairperson – Student Affairs", "Secretary General – Administration", "Secretary General – Special Duties", "Treasurer General"] },
+  { t: "National Secretary", posts: NAT_TITLES.slice(6) },
+  { t: "Directorate – Special Duties", posts: ["Director – Special Duties", "Deputy Director – Special Duties", "Protocol & Events Officer", "Fact-Finding & Investigations Officer", "Crisis Response & Liaison Officer", "Special Assignments Officer"] },
+  { t: "Directorate – Media & Communications", posts: ["Director – Media & Communications", "Deputy Director – Media & Communications", "Graphic Design Officer", "Photography Officer", "Videography Officer", "Digital & Social Media Officer", "Committee Member"] },
+  { t: "NACOSU Women's League", posts: ["Women's League Coordinator", "Deputy Women's League Coordinator", "Women's League Secretary", "Communications Officer", "Gender Advocacy Officer", "Outreach Officer", "Projects Officer", "Mobilisation Officer", "Committee Member"] },
+  { t: "Provincial Committee", where: "province", posts: ["Provincial Coordinator", "Vice Provincial Coordinator", "Provincial Secretary", "Provincial Treasurer", "Provincial Communications Officer", "Provincial Women's League Leader", "Provincial Committee Member"] },
+  { t: "District", where: "district", posts: ["District Coordinator"] },
+  { t: "Consultancy Board", posts: ["Consultant – Government Affairs", "Consultant – Administrative Management", "Consultant – Research & Innovation", "Consultant – Policy & Development", "Consultant – Partnerships & Collaborations", "Consultant – Compliance & Implementation", "Consultant – Projects & Mobilisation", "Consultant – Student Welfare & Finance", "Consultant – Enterprise & Digital Economy", "Consultant – Legal Affairs"] },
+];

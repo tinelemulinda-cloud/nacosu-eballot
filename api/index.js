@@ -5,6 +5,7 @@ import { sendCode, sendTest, sendReset, sendBackup, sendReminders, bulkReady, ma
 import * as backup from "../lib/backup.js";
 import * as sec from "../lib/security.js";
 import * as money from "../lib/pay.js";
+import { STRUCTURE, PROVINCES, DISTRICTS } from "../public/data.js";
 
 const fail = (message, status = 400, more) => { throw Object.assign(new Error(message), { status, more }); };
 const text = (v, label, max = 120, min = 1) => {
@@ -77,6 +78,12 @@ async function member(x, id) {
   if (!m && !a.is_owner) fail("You are not on this commission.", 403);
   return { ...a, is_member: !!m };
 }
+// Leaders' ID cards: the owner, and anyone the owner allows, approve them.
+async function idApprover(x) {
+  const a = await admin(x); if (a.is_owner) return a;
+  if (!(await one("select approves_ids from admins where id = $1", [a.id])).approves_ids) fail("Only people the system owner allows can approve leaders' IDs.", 403); return a;
+}
+const LID = "id, code, name, nrc, section, post, province, district, institution, status, card_no, ver, valid_until, created_at, decided_at, decided_by, reason, (status = 'approved' and valid_until > now()) as valid";
 async function student(x) {
   const t = sec.open("student", x.cookies.eb_student) || fail("Please sign in with your student number.", 401);
   const v = await one("select * from voters where id = $1", [t.id]) || fail("You are not on the register.", 401);
@@ -194,7 +201,8 @@ const GET = {
     const a = await admin(x);
     const list = await q(`select e.id, e.institution, e.title, e.status, e.is_test, e.kind, (e.status = 'open' and now() < e.closes_at) as voting, ${TODO} from elections e
       where $2 or exists (select 1 from members m where m.election_id = e.id and m.admin_id = $1) order by e.created_at desc`, [a.id, a.is_owner]);
-    return { name: a.name, is_owner: a.is_owner, elections: list, mail: mailReady(), backup: a.is_owner ? await one("select set_at, last_at, last_bytes, last_note, (last_at is null or last_at < now() - interval '3 days') as stale from backup_cfg") : undefined };
+    const idsOk = a.is_owner || (await one("select approves_ids from admins where id = $1", [a.id])).approves_ids;
+    return { name: a.name, is_owner: a.is_owner, ids: idsOk, ids_waiting: idsOk ? (await one("select count(*)::int n from leader_ids where status = 'pending'")).n : 0, elections: list, mail: mailReady(), backup: a.is_owner ? await one("select set_at, last_at, last_bytes, last_note, (last_at is null or last_at < now() - interval '3 days') as stale from backup_cfg") : undefined };
   },
   async manage(x) {
     const id = x.p.get("id"), a = await member(x, id); await money.settleFor("election", id);
@@ -212,6 +220,20 @@ const GET = {
       q("select s.nom_id, v.name, v.student_no, v.union_name from supporters s join nominations m on m.id = s.nom_id join voters v on v.id = s.voter_id where m.election_id = $1 order by v.name", [id])]);
     return { ...e, ballot, turnout: groups, members, approvals, register: reg, log, noms, petitions, accs, signers, pay_mode: money.payMode(), pay_provider: money.provider(), bulk: bulkReady(), deposits: await q("select d.id, d.nom_id, d.amount, d.method, d.payer_end, d.status, d.reason, d.txid, d.created_at from deposits d where d.election_id = $1 and d.status in ('pending','review') order by d.created_at", [id]), is_member: a.is_member, is_owner: a.is_owner, mail: mailReady() };
   },
+  // A leader's ID: by the applicant's reference (their own page) or the QR code on the card.
+  async lid(x) {
+    await limit("lid:" + x.ip, 120, 600);
+    const ver = x.p.get("ver"), code = x.p.get("code");
+    const l = ver ? await one(`select ${LID}, photo from leader_ids where ver = $1`, [ver.toUpperCase()]) : code ? await one(`select ${LID}, photo, phone from leader_ids where code = $1`, [code.trim().toUpperCase()]) : null;
+    if (!l) fail("No ID matches. It may be fake.", 404);
+    if (ver) { delete l.code; delete l.reason; } return l;
+  },
+  async leaderids(x) {
+    const a = await idApprover(x);
+    return { me: { is_owner: a.is_owner }, ids: await q(`select ${LID}, phone, email from leader_ids order by (status = 'pending') desc, created_at desc limit 2000`),
+      approvers: a.is_owner ? await q("select id, name, email, approves_ids from admins where pass is not null and not is_owner order by name") : undefined };
+  },
+  async lidphoto(x) { await idApprover(x); return { photo: (await one("select photo from leader_ids where id = $1", [uuid(x.p.get("id"))]) || fail("Not found.", 404)).photo }; },
   async accphoto(x) { // commission only
     const a = await one("select election_id, photo from accreditations where id = $1", [uuid(x.p.get("id"))]) || fail("Not found.", 404);
     await member(x, a.election_id); return { photo: a.photo };
@@ -443,6 +465,32 @@ const POST = {
     return { ok: true };
   },
   async studentout(x) { x.set.push(cookie("eb_student", "", 0)); return { ok: true }; },
+  async lidapply(x, b) {
+    await limit("lidapply:" + x.ip, 30, 3600);
+    const sec_ = STRUCTURE.find((g) => g.t === b.section) || fail("Choose where you serve.");
+    if (!sec_.posts.includes(b.post)) fail("Choose your post.");
+    let province = "", district = "";
+    if (sec_.where) { province = PROVINCES.includes(b.province) ? b.province : fail("Choose your province."); }
+    if (sec_.where === "district") { district = (DISTRICTS[province] || []).includes(b.district) ? b.district : fail("Choose your district."); }
+    const nrc = String(b.nrc || "").replace(/\s/g, ""); if (!/^\d{6}\/\d{2}\/\d$/.test(nrc)) fail("Enter your NRC number like 123456/78/1.");
+    const phone = String(b.phone || "").trim(); if (!/^[0-9+ ]{9,16}$/.test(phone)) fail("Enter a valid phone number.");
+    if (b.agree !== true) fail("Confirm that you hold this post.");
+    if (await one("select 1 from leader_ids where nrc = $1 and status in ('pending','approved')", [nrc])) fail("This NRC already has an ID or an application. Use your reference to check it.");
+    const code = "LID-" + sec.receiptCode().replace(/-/g, "").slice(0, 8);
+    await q("insert into leader_ids (code, name, nrc, phone, email, section, post, province, district, institution, photo) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      [code, text(b.name, "your full name", 120, 3), nrc, phone, b.email ? sec.cleanEmail(b.email) || fail("That email address does not look right.") : "", sec_.t, b.post, province, district, String(b.institution || "").trim().slice(0, 120), image(b.photo, 90000, "a passport-style photo")]);
+    return { code };
+  },
+  async liddecide(x, b) {
+    const a = await idApprover(x); if (!["approved", "rejected", "revoked"].includes(b.to)) fail("Choose a decision.");
+    const until = b.to === "approved" ? new Date(String(b.until || "") + "T23:59:00+02:00") : null; if (until && isNaN(until)) fail("Choose the date the ID ends.");
+    const no = (await one("select decide_leader_id($1,$2,$3,$4,$5,$6) as n", [uuid(b.id), a.name, b.to, sec.receiptCode().replace(/-/g, "").slice(0, 10), until ? until.toISOString() : null, String(b.reason || "").slice(0, 200)])).n;
+    return { ok: true, card_no: no };
+  },
+  async idapprover(x, b) {
+    const a = await admin(x); if (!a.is_owner) fail("Only the system owner can do this.", 403);
+    await q("update admins set approves_ids = $2 where id = $1 and not is_owner", [uuid(b.admin), b.on === true]); return { ok: true };
+  },
   async apply(x, b) {
     await limit("apply:" + x.ip, 60, 3600);
     const e = await findElection(b.e); if (e.status === "closed" || e.status === "published") fail("Accreditation has closed.");

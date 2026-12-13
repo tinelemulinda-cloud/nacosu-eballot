@@ -192,3 +192,18 @@ export async function poster(e, url) {
   await d.qr(url, 15, d.y + 2, 32); d.text("Address", 53, d.y + 8, 9, { color: GREY }); d.text(url, 53, d.y + 13, 10, { bold: true, w: 140 }); d.text("Electoral Commission contact", 53, d.y + 26, 9, { color: GREY }); d.line(53, d.y + 34, 195, d.y + 34);
   await d.save(`Voting-Poster-and-Guide-${e.union_name}.pdf`);
 }
+
+// A NACOSU leader's ID card, the size of a bank card. Front: name, NRC, position, post, photo and QR code.
+export async function leaderCard(l) {
+  const { position } = await import("./ids.js"), d = await Doc.make(85.6, 54), navy = [17, 17, 17]; d.nofoot = true;
+  d.mark(3, 2, 8.5); d.text("National Council of Students' Unions", 13, 5.6, 6.6, { bold: true, w: 60 }); d.text("NACOSU LEADER'S ID", 13, 10.2, 5.4, { color: GREY }); d.line(0, 12, 85.6, 12, [218, 218, 210], 0.2);
+  await d.img(l.photo, 3.5, 14.5, 19, 22.8);
+  let y = 17.4; const row = (k, v, big) => { d.text(k, 25, y, 4.6, { color: GREY }); y += 2.3; y += d.text(v, 25, y, big ? 8.2 : 6, { bold: !!big, w: 38 }) + 0.6; };
+  row("Name", l.name, true); row("Position", position(l)); row("Post", l.post); row("NRC", l.nrc);
+  await d.qr(`${location.origin}/#/l/${l.ver}`, 65, 14.5, 18); d.text("Scan to check", 74, 35.6, 4.8, { color: GREY, align: "center" });
+  d.text(l.card_no, 74, 39.6, 5, { bold: true, align: "center" }); d.text("Valid until " + day(l.valid_until), 74, 42.6, 4.8, { align: "center" });
+  d.rect(0, 46, 85.6, 8, l.valid ? navy : [119, 119, 119]); d.text(l.valid ? "NACOSU LEADER" : "NOT VALID", 42.8, 51, 7, { bold: true, color: [255, 255, 255], align: "center" });
+  d.page(); d.text("Conditions", 4, 6, 7.5, { bold: true }); let t = 10.5;
+  for (const c of ["1. This card shows that the holder serves NACOSU in the position and post on the front.", "2. It is personal and may not be lent to anyone.", "3. It ends on the date shown, or earlier if the holder leaves the post.", "4. NACOSU may revoke it at any time.", "5. Scan the QR code on the front to check that it is genuine and still valid."]) t += d.text(c, 4, t, 5.6, { w: 77 }) + 1;
+  d.line(4, 44, 40, 44); d.text("Secretary General, NACOSU", 4, 47, 5.4); d.text("If found, return to NACOSU.", 4, 51, 5.4); await d.save(`NACOSU-Leader-ID-${l.card_no.split("/").slice(-2).join("-")}-${l.name}.pdf`);
+}

@@ -474,3 +474,31 @@ test("a backup can rebuild everything in an empty database", async () => {
   await q(`truncate ${B.TABLES.join(", ")}, codes, approvals, rate_limits cascade`); await B.restore(d); assert.deepEqual(await count(), before); const a = await owner.get("manage&id=" + done); assert.deepEqual([a.results, a.fingerprint, a.log.intact], [res.results, res.fingerprint, res.log.intact]); assert.ok((await owner.get("manage&id=" + id)).log.intact);
   assert.ok((await owner.post("create", { institution: "T", title: "After", is_test: true, union_name: "A" })).id, "new records still work");
 });
+
+test("leaders' IDs: apply, approve by allowed people only, check by QR, revoke", async () => {
+  await q("delete from rate_limits");
+  const ok = { section: "Provincial Committee", post: "Provincial Secretary", province: "Copperbelt", name: "Mutale Chanda", nrc: "123456/78/1", phone: "0977000001", photo: PHOTO, agree: true };
+  assert.match((await pub.post("lidapply", { ...ok, post: "Chairperson" })).error, /post/);
+  assert.match((await pub.post("lidapply", { ...ok, nrc: "12345678" })).error, /NRC/);
+  assert.match((await pub.post("lidapply", { ...ok, province: "Atlantis" })).error, /province/);
+  const { code } = await pub.post("lidapply", ok); assert.match(code, /^LID-/);
+  assert.match((await pub.post("lidapply", ok)).error, /already/);
+  const dist = await pub.post("lidapply", { ...ok, section: "District", post: "District Coordinator", district: "Kitwe", nrc: "222222/22/1" }); assert.ok(dist.code);
+  assert.match((await pub.post("lidapply", { ...ok, section: "District", post: "District Coordinator", district: "Mongu", nrc: "333333/33/1" })).error, /district/);
+  let me = await pub.get("lid&code=" + code); assert.deepEqual([me.status, me.valid, me.post], ["pending", false, "Provincial Secretary"]);
+  assert.equal((await m2.get("leaderids")).status, 403, "not allowed yet"); assert.equal((await pub.get("leaderids")).status, 401);
+  const list = await owner.get("leaderids"), id = list.ids.find((l) => l.code === code).id, m2id = list.approvers.find((a) => a.email === "two@x.zm").id;
+  assert.equal((await m2.post("idapprover", { admin: m2id, on: true })).status, 403, "only the owner chooses approvers");
+  await owner.post("idapprover", { admin: m2id, on: true });
+  const who = await m2.get("leaderids"); assert.equal(who.ids.length >= 2, true); assert.equal(who.approvers, undefined);
+  assert.match((await m2.post("liddecide", { id, to: "approved", until: "2030-01-01" })).error, /three years/);
+  const until = new Date(Date.now() + 200 * 864e5).toISOString().slice(0, 10), r = await m2.post("liddecide", { id, to: "approved", until }); assert.match(r.card_no, /^NACOSU\/ID\/\d\d\/0001$/);
+  me = await pub.get("lid&code=" + code); assert.equal(me.valid, true); assert.ok(me.photo && me.ver);
+  const scan = await pub.get("lid&ver=" + me.ver.toLowerCase()); assert.deepEqual([scan.valid, scan.nrc, scan.code, scan.phone], [true, "123456/78/1", undefined, undefined]);
+  const d2 = (await owner.get("leaderids")).ids.find((l) => l.code === dist.code).id; assert.match((await owner.post("liddecide", { id: d2, to: "approved", until })).card_no, /0002$/);
+  assert.match((await owner.post("liddecide", { id, to: "rejected" })).error, /not possible/);
+  await owner.post("liddecide", { id, to: "revoked" }); assert.equal((await pub.get("lid&ver=" + me.ver)).valid, false);
+  assert.ok((await pub.post("lidapply", ok)).code, "a revoked holder can apply again");
+  await owner.post("idapprover", { admin: m2id, on: false }); assert.equal((await m2.get("leaderids")).status, 403);
+  assert.equal((await owner.get("me")).ids_waiting, 1); assert.equal((await pub.get("lid&code=LID-NOPE")).status, 404);
+});
